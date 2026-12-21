@@ -1,0 +1,2475 @@
+'use strict';
+/*
+ * Bailiot MDI · mapa de imóveis
+ * Script clássico (não módulo): Alpine lê filterApp/advancedFiltersActiveCount no escopo global.
+ * Carregado depois do Leaflet e antes do Alpine (defer), no fim do <body>.
+ *
+ * Regra de segurança: todo dado de imóvel/condomínio pode vir de um backup importado,
+ * então NADA de registro entra em innerHTML sem escapeHtml(), e nenhum handler é inline:
+ * ações usam data-action + delegação (ver SECTION: AÇÕES).
+ */
+
+/* === SECTION: CONFIG === */
+const $ = (id) => document.getElementById(id);
+const MAP_CENTER = [-27.5966, -48.6084];
+const MAP_ZOOM = 13;
+const DEFAULT_CITY = 'Florianópolis';
+const MAX_PHOTOS = 20;
+const NOMINATIM_URL = 'https://nominatim.openstreetmap.org';
+const STATUS_COLORS = { disponivel: '#4ade80', reservado: '#facc15', vendido: '#ff6b6b', alugado: '#3ea6ff' };
+const STATUS_TEXT_COLORS = { disponivel: '#86efac', reservado: '#fde68a', vendido: '#fca5a5', alugado: '#7dd3fc' };
+const STATUS_TEXT_COLORS_MAP = { disponivel: '#166534', reservado: '#854d0e', vendido: '#b91c1c', alugado: '#075985' }; // popup do mapa (fundo claro)
+const ICONS = {
+  bed: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6M3 18v2M21 18v2M3 12V8a2 2 0 0 1 2-2h4M3 12h18"/></svg>',
+  bath: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16a1 1 0 0 1 1 1v2a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5v-2a1 1 0 0 1 1-1z"/><path d="M7 12V6a2 2 0 0 1 2-2c1 0 1.5.5 2 1M4 20v1M18 20v1"/></svg>',
+  area: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h6M3 3v6M21 3h-6M21 3v6M3 21h6M3 21v-6M21 21h-6M21 21v-6"/></svg>',
+  car: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17h14M5 17a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM19 17a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM5 17l1.5-5h11L19 17M6.5 12l1-3h9l1 3"/></svg>',
+  house: '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1v-9z"/></svg>',
+  building: '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h16v18H4V3zm3 3v2h2V6H7zm4 0v2h2V6h-2zm4 0v2h2V6h-2zM7 10v2h2v-2H7zm4 0v2h2v-2h-2zm4 0v2h2v-2h-2zM7 14v2h2v-2H7zm4 0v2h2v-2h-2zm4 0v2h2v-2h-2zM10 18v3h4v-3h-4z"/></svg>',
+  store: '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18l1 5H2l1-5zM4 10v10h6v-6h4v6h6V10H4z"/></svg>',
+  sobrado: '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V11l8-7 8 7v10h-4v-4h-2v4h-4v-4h-2v4H4zm4-8h2v-2H8v2zm6 0h2v-2h-2v2z"/></svg>',
+  cobertura: '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v2H3V6zm2 4h4v2H5v-2zm6 0h4v2h-4v-2zm6 0h2v2h-2v-2zM5 14h4v2H5v-2zm6 0h4v2h-4v-2zm6 0h2v2h-2v-2zM4 20h16v2H4v-2zM6 20v-4h2v4H6zm10 0v-4h2v4h-2z"/></svg>',
+  plot: '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v2H3V5zm0 12h18v2H3v-2zM3 5v14h2V5H3zm16 0v14h2V5h-2zM10 9c0-1.5 1-3 2-3s2 1.5 2 3-1 3-2 3-2-1.5-2-3zm1 5h2v5h-2v-5z"/></svg>'
+};
+const STATUS_LABELS = { disponivel: 'Disponível', reservado: 'Reservado', vendido: 'Vendido', alugado: 'Alugado' };
+const STATUS_PLURAL_LABELS = { disponivel: 'Disponíveis', reservado: 'Reservados', vendido: 'Vendidos', alugado: 'Alugados' };
+const STATUS_OPTIONS = ['disponivel', 'reservado', 'vendido', 'alugado'];
+const UNIT_TYPES = ['casa', 'apartamento', 'comercial', 'terreno', 'cobertura', 'sobrado'];
+const UNIT_TYPE_LABELS = { casa: 'Casa', apartamento: 'Apartamento', comercial: 'Comercial', terreno: 'Terreno', cobertura: 'Cobertura', sobrado: 'Sobrado' };
+const DEAL_TYPES = ['venda', 'aluguel', 'venda_e_aluguel'];
+const DEAL_LABELS = { venda: 'Venda', aluguel: 'Aluguel', venda_e_aluguel: 'Venda e aluguel' };
+const FURNISHED_OPTIONS = ['não', 'sim', 'parcial'];
+const FURNISHED_LABELS = { 'não': 'Não', sim: 'Sim', parcial: 'Parcial' };
+const TYPE_ICONS = {
+  casa: ICONS.house, sobrado: ICONS.sobrado,
+  apartamento: ICONS.building, cobertura: ICONS.cobertura,
+  comercial: ICONS.store, terreno: ICONS.plot
+};
+const AMENITY_CHECK_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>';
+const AMENITY_LABELS = {
+  pool: 'Piscina', gym: 'Academia', partyRoom: 'Salão de festas', playground: 'Playground',
+  petArea: 'Área pet', security24h: 'Portaria 24h', elevator: 'Elevador', gatedCommunity: 'Condomínio fechado'
+};
+const CONDO_AMENITIES = Object.keys(AMENITY_LABELS);
+
+/* categorias de POI (amenidades reais no mapa, via Overpass/OSM) */
+const AMENITY_POI_CATEGORIES = [
+  { key: 'mercados', label: 'Mercados', color: '#4ade80', osmKey: 'shop', osmValue: 'supermarket' },
+  { key: 'padarias', label: 'Padarias', color: '#facc15', osmKey: 'shop', osmValue: 'bakery' },
+  { key: 'escolas', label: 'Escolas', color: '#4b5fee', osmKey: 'amenity', osmValue: 'school' },
+  { key: 'academias', label: 'Academias', color: '#f97316', osmKey: 'leisure', osmValue: 'fitness_centre' },
+  { key: 'hospitais', label: 'Hospitais', color: '#ef4444', osmKey: 'amenity', osmValue: 'hospital' },
+  { key: 'farmacias', label: 'Farmácias', color: '#22c55e', osmKey: 'amenity', osmValue: 'pharmacy' },
+  { key: 'restaurantes', label: 'Restaurantes', color: '#a855f7', osmKey: 'amenity', osmValue: 'restaurant' },
+  { key: 'parques', label: 'Parques', color: '#14b8a6', osmKey: 'leisure', osmValue: 'park' }
+];
+const POI_ENDPOINT = 'https://overpass-api.de/api/interpreter';
+const POI_MIN_ZOOM = 14;
+
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const narrowMq = window.matchMedia('(max-width: 899px)');
+
+/* === SECTION: UTIL === */
+const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+function escapeHtml(value) {
+  return value == null ? '' : String(value).replace(/[&<>"']/g, (ch) => HTML_ESCAPES[ch]);
+}
+
+// busca sem acento e sem caixa: "joao" acha "João", "florianopolis" acha "Florianópolis"
+function normalizeText(value) {
+  return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+}
+
+function toNumberOrNull(value) {
+  if (value === '' || value == null) return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function formatCurrency(value) {
+  if (value == null || isNaN(value)) return 'R$ 0,00';
+  return 'R$ ' + Number(value).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+// preço de vitrine: sem centavos quando inteiro; "-" quando não informado
+function formatPrice(value) {
+  const n = Number(value);
+  if (!(n > 0)) return '-';
+  const digits = Number.isInteger(n) ? 0 : 2;
+  return 'R$ ' + n.toLocaleString('pt-BR', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
+// total do painel: mesmo formato da vitrine, mas zero aparece como valor (não como "-")
+function formatTotal(value) {
+  return Number(value) > 0 ? formatPrice(value) : 'R$ 0';
+}
+
+const compactNumber = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
+function formatCompactPrice(value) {
+  const n = Number(value);
+  return n > 0 ? 'R$ ' + compactNumber.format(n) : '-';
+}
+
+function formatArea(value) {
+  const n = Number(value);
+  return n > 0 ? `${n.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} m²` : '-';
+}
+
+function formatDate(ts) {
+  return ts ? new Date(ts).toLocaleDateString('pt-BR') : '-';
+}
+
+function plural(n, one, many) {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+function priceLabelFor(property) {
+  const sale = formatPrice(property.salePrice);
+  const rent = formatPrice(property.rentPrice);
+  if (property.dealType === 'aluguel') return rent === '-' ? '-' : `${rent}/mês`;
+  if (property.dealType === 'venda_e_aluguel' && rent !== '-') return sale === '-' ? `${rent}/mês` : `${sale} · ${rent}/mês`;
+  return sale;
+}
+
+function compactPriceFor(property) {
+  if (property.dealType === 'aluguel') return property.rentPrice > 0 ? `${formatCompactPrice(property.rentPrice)}/mês` : '-';
+  return formatCompactPrice(property.salePrice);
+}
+
+function formatAddress(addr, { withCity = false } = {}) {
+  const a = addr || {};
+  let streetLine = [a.street, a.number].filter(Boolean).join(', ');
+  if (a.complement) streetLine += ` (${a.complement})`;
+  const rest = [a.neighborhood, withCity ? a.city : ''].filter(Boolean).join(', ');
+  return [streetLine, rest].filter(Boolean).join(' - ') || '-';
+}
+
+function debounce(fn, ms) {
+  let timer;
+  return (...args) => { clearTimeout(timer); timer = setTimeout(() => fn(...args), ms); };
+}
+
+function uid(prefix) {
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function userError(message) {
+  const err = new Error(message);
+  err.userMessage = message;
+  return err;
+}
+
+// uma URL por Blob (antes cada render criava URLs novas e nunca revogava: vazamento de memória)
+const blobUrls = new WeakMap();
+function blobUrl(blob) {
+  if (!(blob instanceof Blob)) return null;
+  let url = blobUrls.get(blob);
+  if (!url) { url = URL.createObjectURL(blob); blobUrls.set(blob, url); }
+  return url;
+}
+
+function photoUrls(record) {
+  return (record.photos || []).map(blobUrl).filter(Boolean);
+}
+
+function statusPillStyle(status, textPalette) {
+  const bg = STATUS_COLORS[status] || '#8b9bab';
+  const fg = textPalette[status] || '#5a6270';
+  return `background:${bg}22;color:${fg};`;
+}
+
+function statusPillHtml(status, className, textPalette) {
+  return `<span class="${className}" style="${statusPillStyle(status, textPalette)}">${escapeHtml(STATUS_LABELS[status] || status)}</span>`;
+}
+
+function specsHtml(property, keys, { long = false } = {}) {
+  const defs = {
+    rooms: [ICONS.bed, long ? (n) => plural(n, 'quarto', 'quartos') : String],
+    suites: [ICONS.bed, long ? (n) => plural(n, 'suíte', 'suítes') : String],
+    bathrooms: [ICONS.bath, long ? (n) => plural(n, 'banheiro', 'banheiros') : String],
+    parkingSpaces: [ICONS.car, long ? (n) => plural(n, 'vaga', 'vagas') : String],
+    constructedArea: [ICONS.area, formatArea]
+  };
+  return keys
+    .filter((k) => Number(property[k]) > 0)
+    .map((k) => `<span>${defs[k][0]}${escapeHtml(defs[k][1](Number(property[k])))}</span>`)
+    .join('');
+}
+
+(function selfCheckUtil() {
+  console.assert(escapeHtml(`<img src=x onerror="a('b')">&`) === '&lt;img src=x onerror=&quot;a(&#39;b&#39;)&quot;&gt;&amp;', 'ASSERT FAIL: escapeHtml');
+  console.assert(escapeHtml(null) === '' && escapeHtml(0) === '0', 'ASSERT FAIL: escapeHtml null/0');
+  console.assert(normalizeText('  Florianópolis JOÃO ') === 'florianopolis joao', 'ASSERT FAIL: normalizeText');
+  console.assert(toNumberOrNull('') === null && toNumberOrNull('12') === 12 && toNumberOrNull('x') === null, 'ASSERT FAIL: toNumberOrNull');
+  console.assert(formatPrice(850000) === 'R$ 850.000' && formatPrice(0) === '-' && formatPrice(2500.5) === 'R$ 2.500,50', 'ASSERT FAIL: formatPrice');
+  console.assert(priceLabelFor({ dealType: 'venda_e_aluguel', salePrice: 500000, rentPrice: 2500 }) === 'R$ 500.000 · R$ 2.500/mês', 'ASSERT FAIL: priceLabelFor venda_e_aluguel');
+  console.assert(priceLabelFor({ dealType: 'aluguel', rentPrice: 0 }) === '-', 'ASSERT FAIL: priceLabelFor sem preço');
+  console.assert(formatAddress({ street: 'Rua Alfa', number: '296', neighborhood: 'Capoeiras', city: 'Florianópolis' }, { withCity: true }) === 'Rua Alfa, 296 - Capoeiras, Florianópolis', 'ASSERT FAIL: formatAddress');
+  console.log('[self-check] Utilitários OK');
+})();
+
+/* === SECTION: INDEXEDDB === */
+const DB_NAME = 'mapaImoveisDB';
+const DB_VERSION = 2;
+let dbInstance = null;
+
+function dbOpen() {
+  return new Promise((resolve, reject) => {
+    if (dbInstance) return resolve(dbInstance);
+    if (!window.indexedDB) return reject(new Error('IndexedDB não suportado neste navegador.'));
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = (e) => {
+      const db = e.target.result;
+      if (!db.objectStoreNames.contains('properties')) db.createObjectStore('properties', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('condos')) db.createObjectStore('condos', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('_selfcheck')) db.createObjectStore('_selfcheck', { keyPath: 'id' });
+      if (e.oldVersion < 2) {
+        // migração: versões antigas gravavam o registro de self-check direto em 'properties'
+        e.target.transaction.objectStore('properties').delete('__selfcheck__');
+      }
+    };
+    req.onsuccess = (e) => { dbInstance = e.target.result; resolve(dbInstance); };
+    req.onerror = (e) => reject(e.target.error);
+  });
+}
+
+function txDone(tx, value) {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve(value);
+    tx.onerror = (e) => reject(e.target.error);
+    tx.onabort = (e) => reject(e.target.error || new Error('Transação abortada'));
+  });
+}
+
+async function dbPut(storeName, record) {
+  const db = await dbOpen();
+  const tx = db.transaction(storeName, 'readwrite');
+  tx.objectStore(storeName).put(record);
+  return txDone(tx, record);
+}
+
+// tudo ou nada: usado no import pra não deixar backup pela metade
+async function dbPutMany(storeName, records) {
+  if (!records.length) return records;
+  const db = await dbOpen();
+  const tx = db.transaction(storeName, 'readwrite');
+  const store = tx.objectStore(storeName);
+  records.forEach((r) => store.put(r));
+  return txDone(tx, records);
+}
+
+async function dbGet(storeName, id) {
+  const db = await dbOpen();
+  return new Promise((resolve, reject) => {
+    const req = db.transaction(storeName, 'readonly').objectStore(storeName).get(id);
+    req.onsuccess = () => resolve(req.result || null);
+    req.onerror = (e) => reject(e.target.error);
+  });
+}
+
+async function dbGetAll(storeName) {
+  const db = await dbOpen();
+  return new Promise((resolve, reject) => {
+    const req = db.transaction(storeName, 'readonly').objectStore(storeName).getAll();
+    req.onsuccess = () => resolve(req.result || []);
+    req.onerror = (e) => reject(e.target.error);
+  });
+}
+
+async function dbDelete(storeName, id) {
+  const db = await dbOpen();
+  const tx = db.transaction(storeName, 'readwrite');
+  tx.objectStore(storeName).delete(id);
+  return txDone(tx);
+}
+
+(async function selfCheckDb() {
+  try {
+    await dbPut('_selfcheck', { id: '__selfcheck__', value: 42 });
+    const read = await dbGet('_selfcheck', '__selfcheck__');
+    console.assert(read && read.value === 42, 'ASSERT FAIL: dbPut/dbGet roundtrip');
+    await dbDelete('_selfcheck', '__selfcheck__');
+    console.assert(await dbGet('_selfcheck', '__selfcheck__') === null, 'ASSERT FAIL: dbDelete não removeu o registro');
+    console.log('[self-check] IndexedDB OK');
+  } catch (err) {
+    console.error('[self-check] IndexedDB FAILED', err);
+  }
+})();
+
+/* === SECTION: DADOS (normalização) ===
+   Todo registro que entra no app (IndexedDB ou backup importado) passa por aqui:
+   ids no formato esperado, enums da lista permitida, números finitos, fotos só Blob. */
+const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
+const isValidId = (value) => typeof value === 'string' && ID_RE.test(value);
+
+function cleanString(value, max = 300) {
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  return typeof value === 'string' ? value.trim().slice(0, max) : '';
+}
+
+function cleanNumber(value, { min = 0, max = 1e12, int = false } = {}) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 0;
+  const clamped = Math.min(max, Math.max(min, n));
+  return int ? Math.round(clamped) : clamped;
+}
+
+function cleanEnum(value, allowed, fallback) {
+  return allowed.includes(value) ? value : fallback;
+}
+
+function cleanCoords(value) {
+  if (!Array.isArray(value) || value.length !== 2) return null;
+  const [lat, lng] = value.map((v) => (v === null || v === '' ? NaN : Number(v)));
+  return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? [lat, lng] : null;
+}
+
+function cleanTimestamp(value, fallback) {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
+function cleanPhotos(value) {
+  return Array.isArray(value) ? value.filter((b) => b instanceof Blob) : [];
+}
+
+function normalizeAddress(raw) {
+  const a = raw && typeof raw === 'object' ? raw : {};
+  return {
+    street: cleanString(a.street, 200),
+    number: cleanString(a.number, 20),
+    neighborhood: cleanString(a.neighborhood, 120),
+    city: cleanString(a.city, 120),
+    complement: cleanString(a.complement, 120)
+  };
+}
+
+function normalizeProperty(raw) {
+  if (!raw || typeof raw !== 'object' || !isValidId(raw.id)) return null;
+  const now = Date.now();
+  const isLaunch = raw.isLaunch === true;
+  const totalUnits = isLaunch ? cleanNumber(raw.totalUnits, { int: true, max: 100000 }) : 0;
+  const floor = toNumberOrNull(raw.floor);
+  const createdAt = cleanTimestamp(raw.createdAt, now);
+  const updatedAt = cleanTimestamp(raw.updatedAt, createdAt);
+  return {
+    id: raw.id,
+    label: cleanString(raw.label, 120),
+    status: cleanEnum(raw.status, STATUS_OPTIONS, 'disponivel'),
+    dealType: cleanEnum(raw.dealType, DEAL_TYPES, 'venda'),
+    unitType: cleanEnum(raw.unitType, UNIT_TYPES, 'casa'),
+    salePrice: cleanNumber(raw.salePrice),
+    rentPrice: cleanNumber(raw.rentPrice),
+    constructedArea: cleanNumber(raw.constructedArea, { max: 1e7 }),
+    landArea: cleanNumber(raw.landArea, { max: 1e8 }),
+    rooms: cleanNumber(raw.rooms, { int: true, max: 999 }),
+    suites: cleanNumber(raw.suites, { int: true, max: 999 }),
+    bathrooms: cleanNumber(raw.bathrooms, { int: true, max: 999 }),
+    parkingSpaces: cleanNumber(raw.parkingSpaces, { int: true, max: 999 }),
+    floor: floor === null ? null : Math.round(Math.min(300, Math.max(-20, floor))),
+    furnished: cleanEnum(raw.furnished, FURNISHED_OPTIONS, 'não'),
+    petsAllowed: raw.petsAllowed === true || raw.petsAllowed === 'true',
+    isLaunch,
+    totalUnits,
+    availableUnits: isLaunch ? Math.min(totalUnits, cleanNumber(raw.availableUnits, { int: true, max: 100000 })) : 0,
+    address: normalizeAddress(raw.address),
+    coordinates: cleanCoords(raw.coordinates),
+    agentResponsible: cleanString(raw.agentResponsible, 120),
+    condoId: isValidId(raw.condoId) ? raw.condoId : null,
+    notes: cleanString(raw.notes, 5000),
+    photos: cleanPhotos(raw.photos),
+    createdAt,
+    updatedAt,
+    statusChangedAt: cleanTimestamp(raw.statusChangedAt, updatedAt)
+  };
+}
+
+function normalizeCondo(raw) {
+  if (!raw || typeof raw !== 'object' || !isValidId(raw.id)) return null;
+  const condo = {
+    id: raw.id,
+    name: cleanString(raw.name, 120) || 'Condomínio sem nome',
+    address: normalizeAddress(raw.address),
+    coordinates: cleanCoords(raw.coordinates),
+    description: cleanString(raw.description, 2000),
+    photos: cleanPhotos(raw.photos),
+    monthlyFee: cleanNumber(raw.monthlyFee),
+    agencyRequestedAt: cleanTimestamp(raw.agencyRequestedAt, null)
+  };
+  CONDO_AMENITIES.forEach((k) => { condo[k] = raw[k] === true; });
+  return condo;
+}
+
+(function selfCheckNormalize() {
+  console.assert(normalizeProperty({ id: "x'); alert(1);//" }) === null, 'ASSERT FAIL: normalizeProperty deveria recusar id com aspas');
+  const p = normalizeProperty({ id: 'p_1', status: '<b>', dealType: 'aluguel', rooms: '3', salePrice: 'abc', coordinates: ['-27.6', -48.6], photos: [{}], petsAllowed: 'true' });
+  console.assert(p.status === 'disponivel' && p.dealType === 'aluguel', 'ASSERT FAIL: normalizeProperty enums');
+  console.assert(p.rooms === 3 && p.salePrice === 0, 'ASSERT FAIL: normalizeProperty números');
+  console.assert(p.coordinates[0] === -27.6 && p.photos.length === 0 && p.petsAllowed === true, 'ASSERT FAIL: normalizeProperty coords/fotos/pet');
+  console.assert(cleanCoords([null, 1]) === null && cleanCoords([95, 0]) === null, 'ASSERT FAIL: cleanCoords');
+  const c = normalizeCondo({ id: 'c_1', name: '', pool: 'yes', gym: true });
+  console.assert(c.name === 'Condomínio sem nome' && c.pool === false && c.gym === true, 'ASSERT FAIL: normalizeCondo');
+  console.log('[self-check] Normalização OK');
+})();
+
+/* === SECTION: LOGIC === */
+function validateProperty(property) {
+  const errors = [];
+  const add = (field, message) => errors.push({ field, message });
+  if (!property.unitType) add('unitType', 'Escolha o tipo de imóvel.');
+  if (!property.dealType) add('dealType', 'Escolha o negócio (venda ou aluguel).');
+  if (property.dealType !== 'aluguel' && !(property.salePrice > 0)) add('salePrice', 'Informe o preço de venda.');
+  if (property.dealType !== 'venda' && !(property.rentPrice > 0)) add('rentPrice', 'Informe o preço de aluguel.');
+  if (!property.address || !property.address.street) add('street', 'Informe a rua.');
+  if (!cleanCoords(property.coordinates)) add('coordinates', 'Defina a posição: clique no mapa ou use "Localizar endereço no mapa".');
+  if (property.isLaunch && !(property.totalUnits > 0)) add('totalUnits', 'Lançamento precisa de total de unidades maior que zero.');
+  if (property.isLaunch && (property.availableUnits < 0 || property.availableUnits > property.totalUnits)) add('availableUnits', 'Unidades disponíveis deve ficar entre 0 e o total.');
+  return errors;
+}
+
+function defaultFilters() {
+  return {
+    dealType: 'ambos', unitTypes: [], status: [],
+    priceMin: null, priceMax: null,
+    roomsMin: null, suitesMin: null, bathroomsMin: null, parkingMin: null,
+    areaMin: null, areaMax: null,
+    furnished: 'qualquer', petsAllowed: 'qualquer',
+    neighborhood: '', agentResponsible: '', amenities: [], query: ''
+  };
+}
+
+const NUMERIC_FILTERS = ['priceMin', 'priceMax', 'roomsMin', 'suitesMin', 'bathroomsMin', 'parkingMin', 'areaMin', 'areaMax'];
+
+// Alpine x-model.number devolve '' quando o campo é apagado; '' virava 0 nas comparações e
+// "preço máx" vazio escondia todos os imóveis. Aqui vazio/ inválido vira null (= sem filtro).
+function cleanFilters(raw) {
+  const out = { ...defaultFilters(), ...(raw || {}) };
+  NUMERIC_FILTERS.forEach((k) => { out[k] = toNumberOrNull(out[k]); });
+  ['neighborhood', 'agentResponsible', 'query'].forEach((k) => { out[k] = typeof out[k] === 'string' ? out[k].trim() : ''; });
+  ['unitTypes', 'status', 'amenities'].forEach((k) => { out[k] = Array.isArray(out[k]) ? [...out[k]] : []; });
+  return out;
+}
+
+function queryTokens(query) {
+  return normalizeText(query).split(/\s+/).filter(Boolean);
+}
+
+function propertySearchText(property, condosById) {
+  const addr = property.address || {};
+  const condo = property.condoId ? condosById[property.condoId] : null;
+  return normalizeText([
+    property.label, addr.street, addr.number, addr.neighborhood, addr.city, addr.complement,
+    property.agentResponsible, UNIT_TYPE_LABELS[property.unitType], condo && condo.name
+  ].filter(Boolean).join(' '));
+}
+
+function matchesFilters(property, condosById, rawFilters) {
+  const filters = cleanFilters(rawFilters);
+  if (filters.dealType !== 'ambos' && property.dealType !== 'venda_e_aluguel' && property.dealType !== filters.dealType) return false;
+  if (filters.unitTypes.length && !filters.unitTypes.includes(property.unitType)) return false;
+  if (filters.status.length && !filters.status.includes(property.status)) return false;
+  if (filters.priceMin != null || filters.priceMax != null) {
+    const inRange = (price) => price > 0 && (filters.priceMin == null || price >= filters.priceMin) && (filters.priceMax == null || price <= filters.priceMax);
+    const relevantPrices = filters.dealType === 'aluguel' ? [property.rentPrice]
+      : filters.dealType === 'venda' ? [property.salePrice]
+      : [property.salePrice, property.rentPrice];
+    if (!relevantPrices.some(inRange)) return false;
+  }
+  if (filters.roomsMin != null && (property.rooms || 0) < filters.roomsMin) return false;
+  if (filters.suitesMin != null && (property.suites || 0) < filters.suitesMin) return false;
+  if (filters.bathroomsMin != null && (property.bathrooms || 0) < filters.bathroomsMin) return false;
+  if (filters.parkingMin != null && (property.parkingSpaces || 0) < filters.parkingMin) return false;
+  if (filters.areaMin != null && (property.constructedArea || 0) < filters.areaMin) return false;
+  if (filters.areaMax != null && (property.constructedArea || 0) > filters.areaMax) return false;
+  if (filters.furnished !== 'qualquer' && property.furnished !== filters.furnished) return false;
+  if (filters.petsAllowed !== 'qualquer' && String(property.petsAllowed) !== filters.petsAllowed) return false;
+  const addr = property.address || {};
+  if (filters.neighborhood && !normalizeText(addr.neighborhood).includes(normalizeText(filters.neighborhood))) return false;
+  if (filters.agentResponsible && !normalizeText(property.agentResponsible).includes(normalizeText(filters.agentResponsible))) return false;
+  const tokens = queryTokens(filters.query);
+  if (tokens.length) {
+    const haystack = propertySearchText(property, condosById);
+    if (!tokens.every((t) => haystack.includes(t))) return false;
+  }
+  if (filters.amenities.length) {
+    const condo = property.condoId ? condosById[property.condoId] : null;
+    if (!condo) return false;
+    if (!filters.amenities.every((amenity) => condo[amenity])) return false;
+  }
+  return true;
+}
+
+(function selfCheckLogic() {
+  console.assert(formatCurrency(1200000) === 'R$ 1.200.000,00', 'ASSERT FAIL: formatCurrency básico');
+  console.assert(formatCurrency(null) === 'R$ 0,00', 'ASSERT FAIL: formatCurrency null');
+
+  const okProp = { unitType: 'casa', dealType: 'venda', salePrice: 500000, address: { street: 'Rua X' }, coordinates: [-27.6, -48.6] };
+  console.assert(validateProperty(okProp).length === 0, 'ASSERT FAIL: validateProperty deveria aceitar imóvel válido');
+  const badProp = { unitType: '', dealType: '', salePrice: 0, address: {}, coordinates: null };
+  console.assert(validateProperty(badProp).length === 6, 'ASSERT FAIL: validateProperty deveria acusar 6 erros, achou ' + validateProperty(badProp).length);
+  console.assert(validateProperty({ ...okProp, coordinates: [NaN, NaN] }).some((e) => e.field === 'coordinates'), 'ASSERT FAIL: validateProperty deveria recusar coordenadas NaN');
+
+  const launchPropOk = { ...okProp, isLaunch: true, totalUnits: 40, availableUnits: 40 };
+  console.assert(validateProperty(launchPropOk).length === 0, 'ASSERT FAIL: validateProperty deveria aceitar lançamento válido');
+  const launchPropBadTotal = { ...okProp, isLaunch: true, totalUnits: 0, availableUnits: 0 };
+  console.assert(validateProperty(launchPropBadTotal).length === 1, 'ASSERT FAIL: validateProperty deveria rejeitar lançamento sem total de unidades');
+  const launchPropBadAvailable = { ...okProp, isLaunch: true, totalUnits: 10, availableUnits: 15 };
+  console.assert(validateProperty(launchPropBadAvailable).length === 1, 'ASSERT FAIL: validateProperty deveria rejeitar disponíveis maior que o total');
+
+  const baseFilters = defaultFilters();
+  const propA = { dealType: 'venda', unitType: 'casa', status: 'disponivel', salePrice: 500000, rentPrice: 0, rooms: 3, suites: 1, bathrooms: 2, parkingSpaces: 2, constructedArea: 120, furnished: 'não', petsAllowed: true, address: { neighborhood: 'Capoeiras' }, agentResponsible: 'Ana', condoId: null };
+  console.assert(matchesFilters(propA, {}, baseFilters) === true, 'ASSERT FAIL: matchesFilters deveria aceitar sem filtros ativos');
+  console.assert(matchesFilters(propA, {}, { ...baseFilters, unitTypes: ['apartamento'] }) === false, 'ASSERT FAIL: matchesFilters deveria rejeitar tipo diferente');
+  console.assert(matchesFilters(propA, {}, { ...baseFilters, priceMin: 600000 }) === false, 'ASSERT FAIL: matchesFilters deveria rejeitar preço abaixo do mínimo');
+  console.assert(matchesFilters(propA, {}, { ...baseFilters, roomsMin: 2 }) === true, 'ASSERT FAIL: matchesFilters deveria aceitar quartos suficientes');
+  console.assert(matchesFilters(propA, {}, { ...baseFilters, priceMax: '', areaMax: '' }) === true, 'ASSERT FAIL: campo numérico apagado (\'\') não pode filtrar');
+
+  const propRental = { ...propA, dealType: 'aluguel', salePrice: 0, rentPrice: 2500 };
+  console.assert(matchesFilters(propRental, {}, { ...baseFilters, priceMin: 2000, priceMax: 3000 }) === true, 'ASSERT FAIL: matchesFilters (ambos) deveria aceitar aluguel dentro da faixa de preço via rentPrice');
+  console.assert(matchesFilters(propRental, {}, { ...baseFilters, priceMin: 2000, priceMax: 3000, dealType: 'venda' }) === false, 'ASSERT FAIL: matchesFilters (venda) não deveria considerar rentPrice');
+  const propAgent = { ...propA, agentResponsible: 'Ana Paula' };
+  console.assert(matchesFilters(propAgent, {}, { ...baseFilters, agentResponsible: 'ana' }) === true, 'ASSERT FAIL: matchesFilters agentResponsible deveria ser case-insensitive e parcial');
+
+  const propQuery = { ...propA, label: 'Casa dos Sonhos', address: { neighborhood: 'Coqueiros', street: 'Rua João Alfa', city: 'Florianópolis' } };
+  console.assert(matchesFilters(propQuery, {}, { ...baseFilters, query: 'sonhos' }) === true, 'ASSERT FAIL: matchesFilters query deveria achar por apelido');
+  console.assert(matchesFilters(propQuery, {}, { ...baseFilters, query: 'joao alfa' }) === true, 'ASSERT FAIL: matchesFilters query deveria ignorar acento');
+  console.assert(matchesFilters(propQuery, {}, { ...baseFilters, query: 'coqueiros casa' }) === true, 'ASSERT FAIL: matchesFilters query deveria casar várias palavras em qualquer ordem');
+  console.assert(matchesFilters(propQuery, {}, { ...baseFilters, query: 'inexistente' }) === false, 'ASSERT FAIL: matchesFilters query não deveria achar termo ausente');
+
+  const condosById = { condo1: { name: 'Ed. Atlântico', pool: true, gym: false } };
+  const propB = { ...propA, condoId: 'condo1' };
+  console.assert(matchesFilters(propB, condosById, { ...baseFilters, amenities: ['pool'] }) === true, 'ASSERT FAIL: matchesFilters deveria aceitar amenidade presente');
+  console.assert(matchesFilters(propB, condosById, { ...baseFilters, amenities: ['gym'] }) === false, 'ASSERT FAIL: matchesFilters deveria rejeitar amenidade ausente');
+  console.assert(matchesFilters(propB, condosById, { ...baseFilters, query: 'atlantico' }) === true, 'ASSERT FAIL: matchesFilters query deveria achar pelo nome do condomínio');
+
+  console.assert(UNIT_TYPES.every((t) => typeof TYPE_ICONS[t] === 'string' && TYPE_ICONS[t].length > 0), 'ASSERT FAIL: TYPE_ICONS deveria ter ícone para todos os UNIT_TYPES');
+  console.assert(new Set(UNIT_TYPES.map((t) => TYPE_ICONS[t])).size === UNIT_TYPES.length, 'ASSERT FAIL: TYPE_ICONS deveria ter ícone distinto por tipo (achou duplicata)');
+
+  console.log('[self-check] Lógica de negócio OK');
+})();
+
+/* === SECTION: UI (avisos e confirmação) === */
+// substitui alert(): aviso não bloqueante, com ação opcional (ex.: Desfazer)
+function toast(message, { type = 'info', action = null, duration = 5000 } = {}) {
+  const host = $('toaster');
+  if (!host) { console.warn(message); return () => {}; }
+  const el = document.createElement('div');
+  el.className = `toast toast-${type}`;
+  if (type === 'error') el.setAttribute('role', 'alert');
+  const text = document.createElement('span');
+  text.className = 'toast-text';
+  text.textContent = message;
+  el.append(text);
+  let timer;
+  const dismiss = () => {
+    clearTimeout(timer);
+    if (!el.isConnected) return;
+    el.classList.add('leaving');
+    setTimeout(() => el.remove(), 180);
+  };
+  if (action) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'toast-action';
+    btn.textContent = action.label;
+    btn.addEventListener('click', () => { dismiss(); action.onClick(); });
+    el.append(btn);
+  }
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'toast-close';
+  close.setAttribute('aria-label', 'Fechar aviso');
+  close.textContent = '×';
+  close.addEventListener('click', dismiss);
+  el.append(close);
+  host.append(el);
+  while (host.children.length > 3) host.firstElementChild.remove();
+  timer = setTimeout(dismiss, duration);
+  el.addEventListener('mouseenter', () => clearTimeout(timer));
+  el.addEventListener('mouseleave', () => { timer = setTimeout(dismiss, 2500); });
+  return dismiss;
+}
+
+// substitui confirm(): <dialog> nativo, Esc cancela, devolve Promise<boolean>
+function confirmDialog({ title, message = '', confirmLabel = 'Confirmar', cancelLabel = 'Cancelar', danger = false }) {
+  const dlg = $('confirmDialog');
+  if (!dlg || typeof dlg.showModal !== 'function') return Promise.resolve(window.confirm(message ? `${title}\n\n${message}` : title));
+  $('confirmTitle').textContent = title;
+  $('confirmMessage').textContent = message;
+  $('confirmMessage').hidden = !message;
+  $('confirmOk').textContent = confirmLabel;
+  $('confirmCancel').textContent = cancelLabel;
+  $('confirmOk').classList.toggle('danger', danger);
+  dlg.returnValue = '';
+  return new Promise((resolve) => {
+    dlg.addEventListener('close', () => resolve(dlg.returnValue === 'ok'), { once: true });
+    dlg.showModal();
+    $('confirmCancel').focus();
+  });
+}
+
+/* === SECTION: STATE === */
+const appState = { properties: [], condos: [], condosById: {}, addMode: false, editingPropertyId: null, mapMode: 'unidade', loaded: false };
+let lastFilters = defaultFilters();
+
+function findProperty(id) {
+  return appState.properties.find((p) => p.id === id) || null;
+}
+
+function notifyPropertiesUpdated() {
+  window.dispatchEvent(new CustomEvent('properties-updated'));
+}
+
+// preferências de interface (não dados): largura da lateral, modo do mapa, posição, camadas
+const PREFS_KEY = 'mapaImoveis:prefs';
+const prefs = (() => {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+})();
+
+function savePrefs(patch) {
+  Object.assign(prefs, patch);
+  try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* navegação privada: segue sem guardar */ }
+}
+
+/* === SECTION: MAP === */
+// folga para o popup não abrir por baixo da HUD (topo) nem do botão de camadas (direita)
+const POPUP_OPTIONS = { autoPanPaddingTopLeft: [16, 72], autoPanPaddingBottomRight: [64, 16] };
+let map, markersLayer, condoMarkersLayer;
+const markersById = {};
+const condoMarkersById = {};
+
+function initialMapView() {
+  const v = prefs.mapView;
+  if (v && Number.isFinite(v.lat) && Number.isFinite(v.lng) && Number.isFinite(v.zoom)) {
+    return [[v.lat, v.lng], Math.min(19, Math.max(3, v.zoom))];
+  }
+  return [MAP_CENTER, MAP_ZOOM];
+}
+
+function initMap() {
+  const [center, zoom] = initialMapView();
+  map = L.map('map', { zoomControl: false }).setView(center, zoom);
+  L.control.zoom({ position: 'bottomright', zoomInTitle: 'Aproximar', zoomOutTitle: 'Afastar' }).addTo(map);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    maxZoom: 19,
+    className: 'osm-tiles'
+  }).addTo(map);
+  const satelliteLayer = L.tileLayer.wms('https://geofloripa.pmf.sc.gov.br/geoserver/Geoportal/ows', {
+    layers: '201601MUN',
+    format: 'image/png',
+    transparent: true,
+    version: '1.3.0',
+    attribution: 'Ortomosaico 2016 &copy; IPUF/PMF Florianópolis',
+    maxZoom: 19
+  });
+  L.control.layers(null, { 'Satélite (2016)': satelliteLayer }).addTo(map);
+  markersLayer = L.layerGroup().addTo(map);
+  condoMarkersLayer = L.layerGroup();
+  map.on('moveend', debounce(() => {
+    const c = map.getCenter();
+    savePrefs({ mapView: { lat: Number(c.lat.toFixed(5)), lng: Number(c.lng.toFixed(5)), zoom: map.getZoom() } });
+  }, 500));
+}
+
+function flyTo(latlng, zoom) {
+  if (reduceMotion.matches) map.setView(latlng, zoom);
+  else map.flyTo(latlng, zoom, { duration: 0.6 });
+}
+
+// abre o popup depois do voo; se o mapa já está lá, moveend não dispara, então abre direto
+function focusMarker(marker, zoom = 16) {
+  const target = marker.getLatLng();
+  if (map.getZoom() === zoom && map.getCenter().distanceTo(target) < 5) { marker.openPopup(); return; }
+  map.once('moveend', () => marker.openPopup());
+  flyTo(target, zoom);
+}
+
+/* === SECTION: POI (amenidades OSM) === */
+const poiLayersByCategory = {};
+const poiEnabled = Object.fromEntries(AMENITY_POI_CATEGORIES.map((c) => [c.key, !(prefs.poiDisabled || []).includes(c.key)]));
+let lastPoiBounds = null;
+let poiFetchTimer = null;
+let poiController = null;
+
+function initPoiLayers() {
+  AMENITY_POI_CATEGORIES.forEach((c) => { poiLayersByCategory[c.key] = L.layerGroup(); });
+}
+
+function buildPoiQuery(bbox) {
+  const clauses = AMENITY_POI_CATEGORIES.map((c) =>
+    `node["${c.osmKey}"="${c.osmValue}"](${bbox});way["${c.osmKey}"="${c.osmValue}"](${bbox});`
+  ).join('');
+  return `[out:json][timeout:25];(${clauses});out center tags;`;
+}
+
+function categoryForTags(tags) {
+  return AMENITY_POI_CATEGORIES.find((c) => tags && tags[c.osmKey] === c.osmValue) || null;
+}
+
+function renderPoiElements(elements) {
+  AMENITY_POI_CATEGORIES.forEach((c) => poiLayersByCategory[c.key].clearLayers());
+  elements.forEach((el) => {
+    const cat = categoryForTags(el.tags);
+    if (!cat) return;
+    const lat = el.lat ?? (el.center && el.center.lat);
+    const lon = el.lon ?? (el.center && el.center.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+    const marker = L.circleMarker([lat, lon], { radius: 6, color: '#fff', weight: 2, fillColor: cat.color, fillOpacity: 1 });
+    if (el.tags.name) marker.bindTooltip(escapeHtml(el.tags.name));
+    marker.addTo(poiLayersByCategory[cat.key]);
+  });
+}
+
+// camada aparece só se a categoria está ligada E o zoom permite. Antes, afastar o zoom
+// apagava os pontos e o cache de área impedia de buscar de novo: amenidades sumiam de vez.
+function syncPoiLayers() {
+  const zoomOk = map.getZoom() >= POI_MIN_ZOOM;
+  AMENITY_POI_CATEGORIES.forEach((c) => {
+    const layer = poiLayersByCategory[c.key];
+    const want = zoomOk && poiEnabled[c.key];
+    if (want && !map.hasLayer(layer)) layer.addTo(map);
+    if (!want && map.hasLayer(layer)) layer.remove();
+  });
+}
+
+function setPoiStatus(status) {
+  const el = $('amenityStatus');
+  const messages = {
+    zoom: 'Aproxime o mapa para ver as amenidades.',
+    loading: 'Buscando amenidades na área...',
+    error: 'Não foi possível carregar as amenidades. Mova o mapa para tentar de novo.'
+  };
+  el.textContent = messages[status] || '';
+  el.hidden = !messages[status];
+  el.classList.toggle('is-error', status === 'error');
+}
+
+async function fetchAndRenderPois() {
+  syncPoiLayers();
+  if (map.getZoom() < POI_MIN_ZOOM) {
+    if (poiController) { poiController.abort(); poiController = null; }
+    setPoiStatus('zoom');
+    return;
+  }
+  const bounds = map.getBounds();
+  if (lastPoiBounds && lastPoiBounds.contains(bounds)) { setPoiStatus('idle'); return; }
+  if (poiController) poiController.abort();
+  poiController = new AbortController();
+  const { signal } = poiController;
+  const padded = bounds.pad(0.3);
+  const bbox = `${padded.getSouth()},${padded.getWest()},${padded.getNorth()},${padded.getEast()}`;
+  setPoiStatus('loading');
+  try {
+    const res = await fetch(POI_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'data=' + encodeURIComponent(buildPoiQuery(bbox)),
+      signal
+    });
+    if (!res.ok) throw new Error('Overpass HTTP ' + res.status);
+    const data = await res.json();
+    renderPoiElements(Array.isArray(data.elements) ? data.elements : []);
+    lastPoiBounds = padded;
+    setPoiStatus('idle');
+  } catch (err) {
+    if (err.name === 'AbortError') return; // pedido antigo cancelado por um movimento mais novo
+    console.error('[POI] falha ao buscar amenidades', err);
+    setPoiStatus('error');
+  }
+}
+
+function renderAmenityLegend() {
+  $('amenityItems').innerHTML = AMENITY_POI_CATEGORIES.map((c) => `
+    <button type="button" class="amenity-legend-item${poiEnabled[c.key] ? '' : ' off'}" data-key="${escapeHtml(c.key)}" aria-pressed="${poiEnabled[c.key]}">
+      <span class="amenity-legend-dot" style="background:${escapeHtml(c.color)};"></span>${escapeHtml(c.label)}
+    </button>`).join('');
+}
+
+function togglePoiCategory(key) {
+  if (!(key in poiEnabled)) return;
+  poiEnabled[key] = !poiEnabled[key];
+  syncPoiLayers();
+  savePrefs({ poiDisabled: Object.keys(poiEnabled).filter((k) => !poiEnabled[k]) });
+}
+
+(function selfCheckPoi() {
+  console.assert(AMENITY_POI_CATEGORIES.length === 8, 'ASSERT FAIL: deveria ter 8 categorias de amenidade');
+  console.assert(new Set(AMENITY_POI_CATEGORIES.map((c) => c.key)).size === 8, 'ASSERT FAIL: chaves de categoria deveriam ser únicas');
+  const q = buildPoiQuery('1,2,3,4');
+  console.assert(q.includes('node["shop"="supermarket"](1,2,3,4)'), 'ASSERT FAIL: buildPoiQuery deveria montar cláusula de mercado');
+  console.assert(q.includes('way["leisure"="park"](1,2,3,4)'), 'ASSERT FAIL: buildPoiQuery deveria incluir way de parque');
+  console.assert(categoryForTags({ amenity: 'pharmacy' }).key === 'farmacias', 'ASSERT FAIL: categoryForTags deveria achar farmácia');
+  console.assert(categoryForTags({ shop: 'bakery' }).key === 'padarias', 'ASSERT FAIL: categoryForTags deveria achar padaria');
+  console.assert(categoryForTags({ amenity: 'bogus' }) === null, 'ASSERT FAIL: categoryForTags deveria retornar null pra tag desconhecida');
+  console.assert(categoryForTags(null) === null, 'ASSERT FAIL: categoryForTags deveria aceitar tags undefined sem lançar erro');
+  console.log('[self-check] Amenidades (POI) OK');
+})();
+
+/* === SECTION: CONDOS (mapa por prédio) === */
+function condoFillPercent(condoId, properties) {
+  const linked = properties.filter((p) => p.condoId === condoId);
+  if (!linked.length) return null;
+  const filled = linked.filter((p) => p.status === 'vendido' || p.status === 'alugado').length;
+  return Math.round((filled / linked.length) * 100);
+}
+
+function fillBadgeColor(pct) {
+  if (pct < 34) return 'var(--warn-fg)';
+  if (pct < 67) return 'var(--mid-fg)';
+  return 'var(--ok-fg)';
+}
+
+function condoMatchesFilters(condo, rawFilters) {
+  const filters = cleanFilters(rawFilters);
+  const addr = condo.address || {};
+  if (filters.neighborhood && !normalizeText(addr.neighborhood).includes(normalizeText(filters.neighborhood))) return false;
+  if (filters.amenities.length && !filters.amenities.every((amenity) => condo[amenity])) return false;
+  const tokens = queryTokens(filters.query);
+  if (tokens.length) {
+    const haystack = normalizeText([condo.name, addr.street, addr.number, addr.neighborhood, addr.city].filter(Boolean).join(' '));
+    if (!tokens.every((t) => haystack.includes(t))) return false;
+  }
+  return true;
+}
+
+function buildCondoMarkerIcon(condo, pct) {
+  const photo = photoUrls(condo)[0];
+  const photoHtml = photo
+    ? `<img src="${escapeHtml(photo)}" class="condo-pin-photo" alt="">`
+    : `<div class="condo-pin-photo condo-pin-photo-empty">${ICONS.building}</div>`;
+  const html = `<div class="condo-pin">
+      <span class="condo-pin-badge" style="background:${fillBadgeColor(pct)};">${Number(pct)}%</span>
+      ${photoHtml}
+    </div>`;
+  return L.divIcon({ className: 'condo-pin-wrap', html, iconSize: [52, 64], iconAnchor: [26, 60], popupAnchor: [0, -56] });
+}
+
+function buildCondoPopupHtml(condo) {
+  const urls = photoUrls(condo);
+  const activeAmenities = CONDO_AMENITIES.filter((k) => condo[k]);
+  const units = appState.properties.filter((p) => p.condoId === condo.id);
+  const galleryHtml = urls.length
+    ? `<div class="condo-popup-gallery" data-idx="0">
+        <img src="${escapeHtml(urls[0])}" class="condo-popup-photo" alt="Foto do prédio ${escapeHtml(condo.name)}">
+        ${urls.length > 1 ? `
+          <button type="button" class="condo-popup-gallery-prev" data-action="condo-gallery" data-delta="-1" aria-label="Foto anterior">‹</button>
+          <button type="button" class="condo-popup-gallery-next" data-action="condo-gallery" data-delta="1" aria-label="Próxima foto">›</button>` : ''}
+      </div>`
+    : `<div class="condo-popup-photo condo-popup-photo-empty">${ICONS.building}</div>`;
+  const amenitiesHtml = activeAmenities.length
+    ? `<div class="condo-popup-section"><h4>Condomínio</h4><div class="condo-popup-amenities">${activeAmenities.map((k) => `<span>${AMENITY_CHECK_ICON}${escapeHtml(AMENITY_LABELS[k])}</span>`).join('')}</div></div>`
+    : '';
+  const unitsHtml = `<div class="condo-popup-section"><h4>Unidades agenciadas</h4>${
+    units.length
+      ? `<div class="condo-popup-units">${units.map((u) => `
+          <div class="condo-popup-unit">
+            <button type="button" class="condo-popup-unit-info" data-action="detail" data-id="${escapeHtml(u.id)}">
+              <strong>${escapeHtml(priceLabelFor(u))}</strong>
+              <span>${escapeHtml(UNIT_TYPE_LABELS[u.unitType] || u.unitType)}${u.rooms ? ` · ${Number(u.rooms)}q` : ''} · ${escapeHtml(STATUS_LABELS[u.status] || u.status)}</span>
+            </button>
+            ${u.salePrice > 0 ? `<button type="button" class="condo-popup-unit-sim" data-action="simulate" data-id="${escapeHtml(u.id)}" title="Simular financiamento" aria-label="Simular financiamento">R$</button>` : ''}
+          </div>`).join('')}</div>`
+      : '<p class="condo-popup-empty">Nenhuma unidade agenciada neste prédio.</p>'
+  }</div>`;
+  const agencyNote = condo.agencyRequestedAt
+    ? `<p class="condo-popup-note">Agenciamento registrado em ${escapeHtml(formatDate(condo.agencyRequestedAt))}.</p>`
+    : '';
+  return `
+    <div class="condo-popup" data-condo-id="${escapeHtml(condo.id)}">
+      ${galleryHtml}
+      <div class="condo-popup-body">
+        <strong class="condo-popup-name">${escapeHtml(condo.name)}</strong>
+        <div class="condo-popup-addr">${escapeHtml(formatAddress(condo.address))}</div>
+        ${condo.monthlyFee > 0 ? `<div class="condo-popup-addr">Condomínio ${escapeHtml(formatPrice(condo.monthlyFee))}/mês</div>` : ''}
+        ${condo.description ? `<div class="condo-popup-section"><h4>Sobre o prédio</h4><p>${escapeHtml(condo.description)}</p></div>` : ''}
+        ${amenitiesHtml}
+        ${unitsHtml}
+        ${agencyNote}
+        <button type="button" class="condo-popup-agenciar" data-action="agenciar" data-id="${escapeHtml(condo.id)}">Agenciar</button>
+      </div>
+    </div>`;
+}
+
+function condoGalleryStep(btn, delta) {
+  const wrap = btn.closest('.condo-popup-gallery');
+  const popup = btn.closest('.condo-popup');
+  const condo = popup && appState.condosById[popup.dataset.condoId];
+  if (!wrap || !condo) return;
+  const urls = photoUrls(condo);
+  if (!urls.length) return;
+  const idx = (Number(wrap.dataset.idx) + delta + urls.length) % urls.length;
+  wrap.dataset.idx = idx;
+  wrap.querySelector('img').src = urls[idx];
+}
+
+async function registerAgencyRequest(condoId) {
+  const condo = appState.condosById[condoId];
+  if (!condo) return;
+  const previous = condo.agencyRequestedAt;
+  condo.agencyRequestedAt = Date.now();
+  try {
+    await dbPut('condos', condo);
+    toast(`Agenciamento registrado para ${condo.name}.`, { type: 'ok' });
+    const marker = condoMarkersById[condo.id];
+    if (marker && marker.isPopupOpen()) marker.setPopupContent(buildCondoPopupHtml(condo));
+  } catch (err) {
+    condo.agencyRequestedAt = previous;
+    console.error(err);
+    toast('Não foi possível registrar o agenciamento. Tente de novo.', { type: 'error' });
+  }
+}
+
+function upsertCondoMarker(condo) {
+  const pct = condoFillPercent(condo.id, appState.properties);
+  if (pct === null || !Array.isArray(condo.coordinates)) { removeCondoMarker(condo.id); return; }
+  const existing = condoMarkersById[condo.id];
+  if (existing) condoMarkersLayer.removeLayer(existing);
+  const marker = L.marker(condo.coordinates, { icon: buildCondoMarkerIcon(condo, pct), title: condo.name });
+  marker.bindPopup(() => buildCondoPopupHtml(condo), POPUP_OPTIONS);
+  marker.addTo(condoMarkersLayer);
+  condoMarkersById[condo.id] = marker;
+}
+
+function removeCondoMarker(id) {
+  const marker = condoMarkersById[id];
+  if (marker) { condoMarkersLayer.removeLayer(marker); delete condoMarkersById[id]; }
+}
+
+function renderCondoMarkers() {
+  appState.condos.forEach((condo) => {
+    if (!condoMatchesFilters(condo, lastFilters)) { removeCondoMarker(condo.id); return; }
+    upsertCondoMarker(condo);
+  });
+  Object.keys(condoMarkersById).forEach((id) => { if (!appState.condosById[id]) removeCondoMarker(id); });
+}
+
+function setMapMode(mode, { persist = true } = {}) {
+  const next = mode === 'condominio' ? 'condominio' : 'unidade';
+  appState.mapMode = next;
+  $('mapModeToggle').querySelectorAll('button[data-mode]').forEach((b) => {
+    const active = b.dataset.mode === next;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', String(active));
+  });
+  if (next === 'condominio') {
+    markersLayer.remove();
+    renderCondoMarkers();
+    condoMarkersLayer.addTo(map);
+  } else {
+    condoMarkersLayer.remove();
+    markersLayer.addTo(map);
+  }
+  if (persist) savePrefs({ mapMode: next });
+}
+
+(function selfCheckCondoMarkers() {
+  const props = [
+    { condoId: 'c1', status: 'vendido' }, { condoId: 'c1', status: 'disponivel' },
+    { condoId: 'c2', status: 'reservado' }
+  ];
+  console.assert(condoFillPercent('c1', props) === 50, 'ASSERT FAIL: condoFillPercent deveria calcular 50%');
+  console.assert(condoFillPercent('c2', props) === 0, 'ASSERT FAIL: condoFillPercent deveria calcular 0% sem vendido/alugado');
+  console.assert(condoFillPercent('c3', props) === null, 'ASSERT FAIL: condoFillPercent deveria retornar null sem unidades vinculadas');
+  console.assert(fillBadgeColor(10) === 'var(--warn-fg)', 'ASSERT FAIL: fillBadgeColor baixo deveria ser warn');
+  console.assert(fillBadgeColor(50) === 'var(--mid-fg)', 'ASSERT FAIL: fillBadgeColor médio deveria ser mid-fg');
+  console.assert(fillBadgeColor(90) === 'var(--ok-fg)', 'ASSERT FAIL: fillBadgeColor alto deveria ser ok');
+  const condoNoFilter = { name: 'Ed. Teste', address: { neighborhood: 'Centro' }, pool: true };
+  console.assert(condoMatchesFilters(condoNoFilter, defaultFilters()) === true, 'ASSERT FAIL: condoMatchesFilters deveria aceitar sem filtros ativos');
+  console.assert(condoMatchesFilters(condoNoFilter, { ...defaultFilters(), neighborhood: 'centro' }) === true, 'ASSERT FAIL: condoMatchesFilters neighborhood deveria ser case-insensitive e parcial');
+  console.assert(condoMatchesFilters(condoNoFilter, { ...defaultFilters(), neighborhood: 'norte' }) === false, 'ASSERT FAIL: condoMatchesFilters deveria rejeitar bairro diferente');
+  console.assert(condoMatchesFilters(condoNoFilter, { ...defaultFilters(), amenities: ['pool'] }) === true, 'ASSERT FAIL: condoMatchesFilters deveria aceitar amenidade presente');
+  console.assert(condoMatchesFilters(condoNoFilter, { ...defaultFilters(), amenities: ['gym'] }) === false, 'ASSERT FAIL: condoMatchesFilters deveria rejeitar amenidade ausente');
+  console.log('[self-check] Condomínio no mapa OK');
+})();
+
+/* === SECTION: ROUTES ===
+   #/mapa · #/painel · #/financiamento · #/imovel/<id>
+   Recarregar mantém a tela; o botão Voltar do navegador funciona. */
+const VIEW_IDS = { mapa: 'mapView', painel: 'dashboardView', financiamento: 'financingView', imovel: 'detailView' };
+const TAB_FOR_VIEW = { mapa: 'tabMap', painel: 'tabDashboard', financiamento: 'tabFinancing' };
+let currentRoute = { view: 'mapa', id: null };
+let navigatedInApp = false;
+
+function parseRoute(hash) {
+  const m = /^#\/(mapa|painel|financiamento|imovel)(?:\/([A-Za-z0-9_-]{1,80}))?$/.exec(hash || '');
+  if (!m || (m[1] === 'imovel' && !m[2])) return { view: 'mapa', id: null };
+  return { view: m[1], id: m[2] || null };
+}
+
+// troca a tela já (sem esperar o hashchange assíncrono) e registra no histórico
+function navigate(hash) {
+  navigatedInApp = true;
+  // pushState marca a entrada como "do app": o Voltar só usa history.back() se a anterior também for
+  if (location.hash !== hash) history.pushState({ inApp: true }, '', hash);
+  renderRoute();
+}
+
+function onHashChange() {
+  const route = parseRoute(location.hash);
+  if (route.view !== currentRoute.view || route.id !== currentRoute.id) renderRoute();
+}
+
+function showView(view) {
+  Object.entries(VIEW_IDS).forEach(([name, id]) => { $(id).hidden = name !== view; });
+  Object.entries(TAB_FOR_VIEW).forEach(([name, tabId]) => {
+    const active = name === view;
+    $(tabId).classList.toggle('active', active);
+    if (active) $(tabId).setAttribute('aria-current', 'page');
+    else $(tabId).removeAttribute('aria-current');
+  });
+  if (view === 'mapa') requestAnimationFrame(() => map.invalidateSize());
+  else { setDrawer(false); setAddMode(false); }
+  if (view === 'financiamento') ensureFinancingFrame();
+}
+
+function renderRoute() {
+  const route = parseRoute(location.hash);
+  if (route.view === 'imovel') {
+    if (!appState.loaded) return; // o boot chama de novo depois de carregar os dados
+    const property = findProperty(route.id);
+    if (!property) {
+      toast('Imóvel não encontrado. Ele pode ter sido excluído.', { type: 'error' });
+      history.replaceState(null, '', '#/mapa');
+      currentRoute = { view: 'mapa', id: null };
+      showView('mapa');
+      return;
+    }
+    renderDetail(property);
+  }
+  const viewChanged = currentRoute.view !== route.view || currentRoute.id !== route.id;
+  currentRoute = route;
+  showView(route.view);
+  if (route.view === 'imovel' && viewChanged) {
+    $('detailView').scrollTop = 0;
+    $('detailTitle').focus({ preventScroll: true });
+  }
+}
+
+function leaveDetail() {
+  if (navigatedInApp && history.state && history.state.inApp) history.back();
+  else navigate('#/mapa');
+}
+
+function openPropertyDetail(id) {
+  if (findProperty(id)) navigate(`#/imovel/${id}`);
+}
+
+/* === SECTION: FINANCING (iframe) === */
+let financingReady = false;
+let pendingFinancingVi = null;
+
+function ensureFinancingFrame(vi = null) {
+  const frame = $('financingFrame');
+  if (!frame.getAttribute('src')) {
+    frame.src = 'financiamento.html' + (vi > 0 ? `?vi=${encodeURIComponent(vi)}` : '');
+    return;
+  }
+  if (!(vi > 0)) return;
+  // já carregado: manda só o valor, sem recarregar (antes recarregava e apagava renda, FGTS etc.)
+  if (financingReady) frame.contentWindow.postMessage({ type: 'set-vi', vi }, location.origin);
+  else pendingFinancingVi = vi;
+}
+
+window.addEventListener('message', (e) => {
+  const frame = $('financingFrame');
+  if (e.origin !== location.origin || !frame || e.source !== frame.contentWindow) return;
+  if (e.data && e.data.type === 'financing-ready') {
+    financingReady = true;
+    if (pendingFinancingVi) {
+      frame.contentWindow.postMessage({ type: 'set-vi', vi: pendingFinancingVi }, location.origin);
+      pendingFinancingVi = null;
+    }
+  }
+});
+
+function simulateFinancing(property) {
+  if (!(property.salePrice > 0)) {
+    toast('Este imóvel não tem preço de venda para simular.', { type: 'error' });
+    return;
+  }
+  ensureFinancingFrame(property.salePrice);
+  navigate('#/financiamento');
+}
+
+/* === SECTION: DETAIL === */
+let detailPhotoIdx = 0;
+let detailPhotoFor = null;
+
+function factsRows(property) {
+  const condo = property.condoId ? appState.condosById[property.condoId] : null;
+  const rows = [
+    ['Negócio', DEAL_LABELS[property.dealType]],
+    ['Tipo', UNIT_TYPE_LABELS[property.unitType]],
+    ['Preço de venda', property.salePrice > 0 ? formatPrice(property.salePrice) : ''],
+    ['Aluguel', property.rentPrice > 0 ? `${formatPrice(property.rentPrice)}/mês` : ''],
+    ['Área construída', property.constructedArea > 0 ? formatArea(property.constructedArea) : ''],
+    ['Área do lote', property.landArea > 0 ? formatArea(property.landArea) : ''],
+    ['Quartos', property.rooms || ''],
+    ['Suítes', property.suites || ''],
+    ['Banheiros', property.bathrooms || ''],
+    ['Vagas', property.parkingSpaces || ''],
+    ['Andar', property.floor != null ? (property.floor === 0 ? 'Térreo' : `${property.floor}º`) : ''],
+    ['Mobiliado', FURNISHED_LABELS[property.furnished]],
+    ['Aceita pet', property.petsAllowed ? 'Sim' : 'Não'],
+    ['Corretor', property.agentResponsible],
+    ['Condomínio', condo ? condo.name : ''],
+    ['Taxa de condomínio', condo && condo.monthlyFee > 0 ? `${formatPrice(condo.monthlyFee)}/mês` : ''],
+    ['Cadastrado em', formatDate(property.createdAt)]
+  ];
+  return rows.filter(([, v]) => v !== '' && v != null);
+}
+
+function renderDetailGallery(property) {
+  const urls = photoUrls(property);
+  if (detailPhotoFor !== property.id || detailPhotoIdx >= urls.length) { detailPhotoIdx = 0; detailPhotoFor = property.id; }
+  if (!urls.length) {
+    $('detailGallery').innerHTML = `<div class="detail-hero detail-hero-empty">${TYPE_ICONS[property.unitType] || ICONS.house}<span>Sem fotos</span></div>`;
+    return;
+  }
+  const thumbs = urls.length > 1
+    ? `<div class="detail-thumbs">${urls.map((u, i) => `
+        <button type="button" class="detail-thumb${i === detailPhotoIdx ? ' active' : ''}" data-action="detail-photo" data-idx="${i}" aria-label="Foto ${i + 1} de ${urls.length}" aria-pressed="${i === detailPhotoIdx}">
+          <img src="${escapeHtml(u)}" alt="">
+        </button>`).join('')}</div>`
+    : '';
+  $('detailGallery').innerHTML = `<img src="${escapeHtml(urls[detailPhotoIdx])}" class="detail-hero" alt="Foto ${detailPhotoIdx + 1} do imóvel">${thumbs}`;
+}
+
+function renderDetail(property) {
+  const addr = property.address || {};
+  const typeLabel = UNIT_TYPE_LABELS[property.unitType] || property.unitType;
+  $('detailTitle').textContent = property.label || `${typeLabel} em ${addr.neighborhood || addr.city || 'endereço sem bairro'}`;
+  $('detailAddress').textContent = formatAddress(addr, { withCity: true });
+  $('detailPrice').textContent = priceLabelFor(property);
+  $('detailStatus').textContent = STATUS_LABELS[property.status] || property.status;
+  $('detailStatus').setAttribute('style', statusPillStyle(property.status, STATUS_TEXT_COLORS));
+  const id = escapeHtml(property.id);
+  $('detailActions').innerHTML = [
+    `<button type="button" data-action="edit" data-id="${id}">Editar imóvel</button>`,
+    property.salePrice > 0 ? `<button type="button" class="ghost" data-action="simulate" data-id="${id}">Simular financiamento</button>` : '',
+    property.coordinates ? `<button type="button" class="ghost" data-action="focus-map" data-id="${id}">Ver no mapa</button>` : ''
+  ].join('');
+  $('detailSpecs').innerHTML = specsHtml(property, ['rooms', 'suites', 'bathrooms', 'parkingSpaces', 'constructedArea'], { long: true });
+  renderDetailGallery(property);
+
+  const notes = property.notes || '';
+  const isLongNotes = notes.length > 220;
+  const condo = property.condoId ? appState.condosById[property.condoId] : null;
+  const activeAmenities = condo ? CONDO_AMENITIES.filter((k) => condo[k]) : [];
+  $('detailExtra').innerHTML = [
+    notes ? `<section class="detail-section"><h3>Descrição</h3><p id="detailDescText" class="detail-desc"></p>${isLongNotes ? '<button type="button" class="ghost" data-action="toggle-desc" aria-expanded="false">Mostrar mais</button>' : ''}</section>` : '',
+    property.isLaunch ? `<section class="detail-section"><h3>Unidades</h3>${unitStepperHtml(property)}</section>` : '',
+    `<section class="detail-section"><h3>Ficha do imóvel</h3><dl class="detail-facts">${factsRows(property).map(([k, v]) => `<div><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl></section>`,
+    activeAmenities.length ? `<section class="detail-section"><h3>Comodidades do condomínio</h3><div class="detail-amenities">${activeAmenities.map((k) => `<span>${AMENITY_CHECK_ICON}${escapeHtml(AMENITY_LABELS[k])}</span>`).join('')}</div></section>` : ''
+  ].join('');
+  if (notes) {
+    const desc = $('detailDescText');
+    desc.textContent = isLongNotes ? `${notes.slice(0, 220)}…` : notes;
+    desc.dataset.full = isLongNotes ? '0' : '1';
+  }
+  $('detailFooter').innerHTML = `<button type="button" class="ghost danger-text" data-action="delete" data-id="${id}">Excluir imóvel</button>`;
+}
+
+function toggleDetailDescription(btn) {
+  const property = findProperty(currentRoute.id);
+  const desc = $('detailDescText');
+  if (!property || !desc) return;
+  const expand = desc.dataset.full !== '1';
+  desc.textContent = expand ? property.notes : `${property.notes.slice(0, 220)}…`;
+  desc.dataset.full = expand ? '1' : '0';
+  btn.textContent = expand ? 'Mostrar menos' : 'Mostrar mais';
+  btn.setAttribute('aria-expanded', String(expand));
+}
+
+function unitStepperHtml(property, { compact = false } = {}) {
+  const id = escapeHtml(property.id);
+  const label = compact
+    ? `${Number(property.availableUnits)} de ${Number(property.totalUnits)}`
+    : `${Number(property.availableUnits)} de ${Number(property.totalUnits)} disponíveis`;
+  return `<div class="unit-stepper">
+    <button type="button" data-action="units" data-id="${id}" data-delta="-1" aria-label="Diminuir unidades disponíveis">−</button>
+    <span>${label}</span>
+    <button type="button" data-action="units" data-id="${id}" data-delta="1" aria-label="Aumentar unidades disponíveis">+</button>
+  </div>`;
+}
+
+/* === SECTION: DASHBOARD === */
+// data da venda/locação: statusChangedAt (antes usava updatedAt e qualquer edição de um
+// imóvel vendido há meses o jogava de volta no balanço do mês)
+function salesBalanceFor(days) {
+  const since = Date.now() - days * 86400000;
+  const changedAt = (p) => p.statusChangedAt || p.updatedAt || 0;
+  const sold = appState.properties.filter((p) => p.status === 'vendido' && changedAt(p) >= since);
+  const rented = appState.properties.filter((p) => p.status === 'alugado' && changedAt(p) >= since);
+  const soldTotal = sold.reduce((sum, p) => sum + (p.salePrice || 0), 0);
+  const rentedTotal = rented.reduce((sum, p) => sum + (p.rentPrice || 0), 0);
+  return { soldCount: sold.length, soldTotal, rentedCount: rented.length, rentedTotal };
+}
+
+const SALES_PERIODS = [{ days: 30, label: 'Mês' }, { days: 90, label: 'Trimestre' }, { days: 180, label: 'Semestre' }, { days: 365, label: 'Ano' }];
+let dashSalesPeriodDays = 30;
+
+function renderSalesCard() {
+  const days = dashSalesPeriodDays;
+  const { soldCount, soldTotal, rentedCount, rentedTotal } = salesBalanceFor(days);
+  const maxVal = Math.max(soldTotal, rentedTotal, 1);
+  const soldPct = Math.round((soldTotal / maxVal) * 100);
+  const rentedPct = Math.round((rentedTotal / maxVal) * 100);
+  $('dashSalesCard').innerHTML = `
+    <section class="dash-card">
+      <div class="dash-card-head">
+        <h3>Balanço de vendas</h3>
+        <div class="seg-group dash-period" role="group" aria-label="Período">
+          ${SALES_PERIODS.map((p) => `<button type="button" class="${p.days === days ? 'active' : ''}" aria-pressed="${p.days === days}" data-action="sales-period" data-days="${p.days}">${p.label}</button>`).join('')}
+        </div>
+      </div>
+      <div class="dash-bar-row"><span>Vendido (${soldCount})</span><div class="dash-bar"><div class="dash-bar-fill" style="width:${soldPct}%;background:var(--accent);"></div></div><strong class="num">${escapeHtml(formatTotal(soldTotal))}</strong></div>
+      <div class="dash-bar-row"><span>Alugado (${rentedCount})</span><div class="dash-bar"><div class="dash-bar-fill" style="width:${rentedPct}%;background:var(--ok-fg);"></div></div><strong class="num">${escapeHtml(formatTotal(rentedTotal))}</strong></div>
+      <span class="dash-bar-caption">Conta imóveis que mudaram para vendido ou alugado no período.</span>
+    </section>`;
+}
+
+function renderLaunchCard() {
+  const launches = appState.properties.filter((p) => p.isLaunch);
+  if (!launches.length) { $('dashLaunchCard').innerHTML = ''; return; }
+  const totalUnits = launches.reduce((s, p) => s + (p.totalUnits || 0), 0);
+  const availableUnits = launches.reduce((s, p) => s + (p.availableUnits || 0), 0);
+  const soldUnits = totalUnits - availableUnits;
+  const pct = totalUnits > 0 ? Math.round((soldUnits / totalUnits) * 100) : 0;
+  $('dashLaunchCard').innerHTML = `
+    <section class="dash-card">
+      <h3>Unidades de lançamento</h3>
+      <p>${availableUnits} de ${totalUnits} disponíveis em ${plural(launches.length, 'lançamento', 'lançamentos')}</p>
+      <div class="dash-bar"><div class="dash-bar-fill" style="width:${pct}%;background:var(--accent);"></div></div>
+      <span class="dash-bar-caption">${plural(soldUnits, 'unidade vendida', 'unidades vendidas')} (${pct}%)</span>
+    </section>`;
+}
+
+function renderFeaturedProperty() {
+  const featured = [...appState.properties].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0];
+  if (!featured) { $('dashFeatured').innerHTML = ''; return; }
+  const photo = photoUrls(featured)[0];
+  const photoHtml = photo
+    ? `<img src="${escapeHtml(photo)}" class="dash-featured-photo" alt="">`
+    : `<div class="dash-featured-photo">${TYPE_ICONS[featured.unitType] || ICONS.house}</div>`;
+  $('dashFeatured').innerHTML = `
+    <section class="dash-card">
+      <h3>Último imóvel adicionado</h3>
+      ${photoHtml}
+      <strong class="dash-featured-price">${escapeHtml(priceLabelFor(featured))}</strong>
+      <span class="dash-featured-addr">${escapeHtml(UNIT_TYPE_LABELS[featured.unitType])} · ${escapeHtml(featured.address.neighborhood || '-')}</span>
+      <div class="dash-featured-specs">${specsHtml(featured, ['rooms', 'bathrooms', 'constructedArea'])}</div>
+      <button type="button" data-action="detail" data-id="${escapeHtml(featured.id)}">Ver detalhes</button>
+    </section>`;
+}
+
+function renderRecentTable() {
+  const recent = [...appState.properties].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 10);
+  if (!recent.length) { $('dashTableWrap').innerHTML = ''; return; }
+  $('dashTableWrap').innerHTML = `
+    <section class="dash-card">
+      <h3>Imóveis recentes</h3>
+      <div class="dash-table-scroll">
+        <table class="dash-table">
+          <thead><tr><th scope="col">Imóvel</th><th scope="col">Tipo</th><th scope="col">Corretor</th><th scope="col" class="num">Preço</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Ações</span></th></tr></thead>
+          <tbody>${recent.map((p) => `
+            <tr class="dash-row" data-action="detail" data-id="${escapeHtml(p.id)}">
+              <td>${escapeHtml(p.label || p.address.street || '-')}</td>
+              <td>${escapeHtml(UNIT_TYPE_LABELS[p.unitType] || p.unitType)}</td>
+              <td>${escapeHtml(p.agentResponsible || '-')}</td>
+              <td class="num">${escapeHtml(priceLabelFor(p))}</td>
+              <td>${statusPillHtml(p.status, 'list-item-status', STATUS_TEXT_COLORS)}</td>
+              <td><button type="button" class="ghost" data-action="detail" data-id="${escapeHtml(p.id)}">Ver</button></td>
+            </tr>`).join('')}</tbody>
+        </table>
+      </div>
+    </section>`;
+}
+
+function renderDashboard() {
+  const props = appState.properties;
+  const countByStatus = (s) => props.filter((p) => p.status === s).length;
+  const kpis = [{ status: '', label: 'Total de imóveis', value: props.length }]
+    .concat(STATUS_OPTIONS.map((s) => ({ status: s, label: STATUS_PLURAL_LABELS[s], value: countByStatus(s) })));
+  $('dashKpis').innerHTML = kpis.map((k) => `
+    <button type="button" class="dash-kpi" data-action="kpi" data-status="${escapeHtml(k.status)}" title="Ver no mapa">
+      <strong>${k.value}</strong>
+      <span>${k.status ? `<i class="dot" style="background:${STATUS_COLORS[k.status]};"></i>` : ''}${escapeHtml(k.label)}</span>
+    </button>`).join('');
+  const empty = props.length === 0;
+  $('dashEmpty').hidden = !empty;
+  $('dashGrid').hidden = empty;
+  if (empty) return;
+  renderSalesCard();
+  renderLaunchCard();
+  renderFeaturedProperty();
+  renderRecentTable();
+}
+
+/* === SECTION: MARKERS & POPUP === */
+function buildMarkerIcon(status, unitType) {
+  const color = STATUS_COLORS[status] || '#8b9bab';
+  const typeIcon = TYPE_ICONS[unitType] || ICONS.house;
+  const svg = `<svg width="30" height="40" viewBox="0 0 30 40" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M15 0C6.7 0 0 6.7 0 15c0 11 15 25 15 25s15-14 15-25C30 6.7 23.3 0 15 0z" fill="${color}"/>
+      <circle cx="15" cy="15" r="10" fill="#04121f" fill-opacity=".25"/>
+      <circle cx="15" cy="15" r="9" fill="#0f1720"/>
+      <g transform="translate(7,7)" fill="${color}">${typeIcon}</g>
+    </svg>`;
+  return L.divIcon({ className: 'property-pin', html: svg, iconSize: [30, 40], iconAnchor: [15, 40], popupAnchor: [0, -36], tooltipAnchor: [0, -34] });
+}
+
+function buildPopupHtml(property) {
+  const id = escapeHtml(property.id);
+  const photo = photoUrls(property)[0];
+  const specs = specsHtml(property, ['rooms', 'bathrooms', 'parkingSpaces', 'constructedArea']);
+  return `
+    <div class="property-popup">
+      ${photo ? `<img src="${escapeHtml(photo)}" class="property-popup-photo" alt="">` : `<div class="property-popup-photo property-popup-photo-empty">${TYPE_ICONS[property.unitType] || ICONS.house}</div>`}
+      <div class="property-popup-body">
+        <div class="property-popup-top">
+          <strong class="property-popup-price">${escapeHtml(priceLabelFor(property))}</strong>
+          ${statusPillHtml(property.status, 'property-popup-status', STATUS_TEXT_COLORS_MAP)}
+        </div>
+        <div class="property-popup-type">${escapeHtml(property.label || UNIT_TYPE_LABELS[property.unitType] || property.unitType)}</div>
+        <div class="property-popup-addr">${escapeHtml(formatAddress(property.address))}</div>
+        ${specs ? `<div class="property-popup-specs">${specs}</div>` : ''}
+        ${property.isLaunch ? unitStepperHtml(property) : ''}
+        <div class="property-popup-actions">
+          <button type="button" data-action="detail" data-id="${id}">Ver detalhes</button>
+          <button type="button" class="ghost" data-action="edit" data-id="${id}">Editar</button>
+          <button type="button" class="ghost" data-action="delete" data-id="${id}">Excluir</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function markerLabel(property) {
+  return `${UNIT_TYPE_LABELS[property.unitType] || 'Imóvel'} ${STATUS_LABELS[property.status] || ''}, ${priceLabelFor(property)}`;
+}
+
+function upsertMarker(property) {
+  removeMarker(property.id);
+  if (!property.coordinates) return;
+  const marker = L.marker(property.coordinates, { draggable: true, autoPan: true, icon: buildMarkerIcon(property.status, property.unitType) });
+  marker.bindPopup(() => buildPopupHtml(findProperty(property.id) || property), POPUP_OPTIONS);
+  marker.bindTooltip(() => escapeHtml(compactPriceFor(findProperty(property.id) || property)), { direction: 'top', className: 'price-tooltip' });
+  marker.on('popupopen', () => marker.closeTooltip());
+  marker.on('add', () => {
+    const el = marker.getElement();
+    if (el) el.setAttribute('aria-label', markerLabel(findProperty(property.id) || property));
+  });
+  marker.on('dragstart', () => marker.closeTooltip());
+  marker.on('dragend', () => saveMarkerPosition(marker, property.id));
+  marker.addTo(markersLayer);
+  markersById[property.id] = marker;
+}
+
+// arrastar salva na hora; o aviso traz Desfazer (arrasto sem querer no celular era perda silenciosa)
+async function saveMarkerPosition(marker, id) {
+  const property = findProperty(id);
+  if (!property) return;
+  const previous = property.coordinates;
+  const pos = marker.getLatLng();
+  property.coordinates = [pos.lat, pos.lng];
+  try {
+    await dbPut('properties', property);
+  } catch (err) {
+    console.error(err);
+    property.coordinates = previous;
+    marker.setLatLng(previous);
+    toast('Não foi possível salvar a nova posição. O pino voltou ao lugar.', { type: 'error' });
+    return;
+  }
+  toast('Posição do imóvel atualizada.', {
+    action: {
+      label: 'Desfazer',
+      onClick: async () => {
+        const current = findProperty(id);
+        if (!current) return;
+        current.coordinates = previous;
+        try { await dbPut('properties', current); } catch (err) { console.error(err); toast('Não foi possível desfazer.', { type: 'error' }); return; }
+        upsertMarker(current); // o marker capturado pode ter sido recriado desde o arraste
+        notifyPropertiesUpdated();
+      }
+    }
+  });
+}
+
+function removeMarker(id) {
+  const marker = markersById[id];
+  if (marker) { markersLayer.removeLayer(marker); delete markersById[id]; }
+}
+
+async function deleteProperty(id) {
+  const property = findProperty(id);
+  if (!property) return false;
+  try {
+    await dbDelete('properties', id);
+  } catch (err) {
+    console.error(err);
+    toast('Não foi possível excluir o imóvel. Tente de novo.', { type: 'error' });
+    return false;
+  }
+  if (currentRoute.view === 'imovel' && currentRoute.id === id) leaveDetail();
+  map.closePopup();
+  appState.properties = appState.properties.filter((p) => p.id !== id);
+  removeMarker(id);
+  notifyPropertiesUpdated();
+  toast(`${property.label || UNIT_TYPE_LABELS[property.unitType] || 'Imóvel'} excluído.`, {
+    duration: 8000,
+    action: {
+      label: 'Desfazer',
+      onClick: async () => {
+        try {
+          await dbPut('properties', property);
+        } catch (err) {
+          console.error(err);
+          toast('Não foi possível restaurar o imóvel.', { type: 'error' });
+          return;
+        }
+        if (!findProperty(property.id)) appState.properties.push(property);
+        upsertMarker(property);
+        notifyPropertiesUpdated();
+        toast('Imóvel restaurado.', { type: 'ok' });
+      }
+    }
+  });
+  return true;
+}
+
+async function adjustAvailableUnits(id, delta) {
+  const property = findProperty(id);
+  if (!property || !property.isLaunch) return;
+  const next = Math.max(0, Math.min(property.totalUnits, property.availableUnits + delta));
+  if (next === property.availableUnits) return;
+  const previous = property.availableUnits;
+  property.availableUnits = next;
+  try {
+    await dbPut('properties', property);
+  } catch (err) {
+    console.error(err);
+    property.availableUnits = previous;
+    toast('Não foi possível salvar o ajuste de unidades.', { type: 'error' });
+    return;
+  }
+  const marker = markersById[id];
+  if (marker && marker.isPopupOpen()) marker.setPopupContent(buildPopupHtml(property));
+  notifyPropertiesUpdated();
+}
+
+function focusPropertyOnMap(id) {
+  const property = findProperty(id);
+  if (!property || !property.coordinates) return;
+  if (currentRoute.view !== 'mapa') navigate('#/mapa');
+  if (appState.mapMode !== 'unidade') setMapMode('unidade');
+  // garante o pino visível mesmo se o filtro atual o esconde
+  const marker = markersById[id];
+  if (!marker) return;
+  if (!markersLayer.hasLayer(marker)) marker.addTo(markersLayer);
+  requestAnimationFrame(() => { map.invalidateSize(); focusMarker(marker); });
+}
+
+async function loadAllProperties() {
+  const [rawCondos, rawProperties] = await Promise.all([dbGetAll('condos'), dbGetAll('properties')]);
+  appState.condos = rawCondos.map(normalizeCondo).filter(Boolean);
+  appState.condosById = Object.fromEntries(appState.condos.map((c) => [c.id, c]));
+  appState.properties = rawProperties.map(normalizeProperty).filter(Boolean);
+  const skipped = rawProperties.length - appState.properties.length;
+  if (skipped) console.warn(`[dados] ${skipped} registro(s) de imóvel ignorado(s) por formato inválido`);
+  Object.keys(markersById).forEach(removeMarker);
+  appState.properties.forEach(upsertMarker);
+  refreshCondoSelect();
+  notifyPropertiesUpdated();
+}
+
+/* === SECTION: FORM === */
+let formSnapshot = '';
+let formBusy = false;
+let condoFormMode = null; // null | 'new' | 'edit'
+let editingCondoId = null;
+let geocodePreviewMarker = null;
+let formSession = 0;
+
+function serializeForm() {
+  const values = Array.from($('propertyForm').querySelectorAll('input:not([type=file]), select, textarea'))
+    .map((el) => (el.type === 'checkbox' ? el.checked : el.value));
+  return JSON.stringify([values, formPhotos.length, condoFormPhotos.length, condoFormMode]);
+}
+
+function isFormDirty() {
+  return $('propertyForm').classList.contains('open') && serializeForm() !== formSnapshot;
+}
+
+function updateCoordsHint() {
+  const has = $('f_lat').value !== '' && $('f_lng').value !== '';
+  $('coordsHint').textContent = has
+    ? 'Posição definida no mapa. Depois de salvar, arraste o pino para ajustar.'
+    : 'Sem posição ainda: use "Localizar endereço no mapa".';
+  $('coordsHint').classList.toggle('is-missing', !has);
+}
+
+function openPropertyForm(coords, existingProperty) {
+  formSession += 1;
+  appState.editingPropertyId = existingProperty ? existingProperty.id : null;
+  $('formTitle').textContent = existingProperty ? 'Editar imóvel' : 'Novo imóvel';
+  const p = existingProperty || {
+    address: {}, status: 'disponivel', dealType: 'venda', unitType: 'casa',
+    furnished: 'não', petsAllowed: false, coordinates: coords || null
+  };
+  const addr = p.address || {};
+  const coordinates = cleanCoords(p.coordinates);
+  $('f_lat').value = coordinates ? coordinates[0] : '';
+  $('f_lng').value = coordinates ? coordinates[1] : '';
+  $('f_label').value = p.label || '';
+  $('f_status').value = p.status;
+  $('f_dealType').value = p.dealType;
+  $('f_unitType').value = p.unitType;
+  $('f_salePrice').value = p.salePrice || '';
+  $('f_rentPrice').value = p.rentPrice || '';
+  $('f_constructedArea').value = p.constructedArea || '';
+  $('f_landArea').value = p.landArea || '';
+  $('f_rooms').value = p.rooms || '';
+  $('f_suites').value = p.suites || '';
+  $('f_bathrooms').value = p.bathrooms || '';
+  $('f_parkingSpaces').value = p.parkingSpaces || '';
+  $('f_floor').value = p.floor ?? '';
+  $('f_furnished').value = p.furnished || 'não';
+  $('f_petsAllowed').value = String(!!p.petsAllowed);
+  $('f_isLaunch').checked = !!p.isLaunch;
+  $('f_totalUnits').value = p.isLaunch ? p.totalUnits ?? '' : '';
+  $('f_availableUnits').value = p.isLaunch ? p.availableUnits ?? '' : '';
+  $('launchUnitsFields').hidden = !p.isLaunch;
+  $('f_street').value = addr.street || '';
+  $('f_number').value = addr.number || '';
+  $('f_neighborhood').value = addr.neighborhood || '';
+  $('f_city').value = addr.city || DEFAULT_CITY;
+  $('f_complement').value = addr.complement || '';
+  $('f_agentResponsible').value = p.agentResponsible || '';
+  refreshCondoSelect();
+  $('f_condoId').value = p.condoId && appState.condosById[p.condoId] ? p.condoId : '';
+  $('f_notes').value = p.notes || '';
+  closeCondoFields();
+  syncCondoButtons();
+  clearFormErrors();
+  formPhotos = p.photos ? p.photos.slice() : [];
+  renderFormPhotoThumbs();
+  syncPriceFields();
+  updateCoordsHint();
+  $('propertyForm').classList.add('open');
+  $('propertyForm').setAttribute('aria-hidden', 'false');
+  $('propertyForm').inert = false;
+  $('formBackdrop').classList.add('show');
+  $('map').classList.add('form-open');
+  $('propertyFormEl').scrollTop = 0;
+  formSnapshot = serializeForm();
+  setTimeout(() => $('f_label').focus({ preventScroll: true }), 260);
+}
+
+function closePropertyForm() {
+  $('propertyForm').classList.remove('open');
+  $('propertyForm').setAttribute('aria-hidden', 'true');
+  $('propertyForm').inert = true; // fora da tela: tira do Tab e do leitor de tela
+  $('formBackdrop').classList.remove('show');
+  $('map').classList.remove('form-open');
+  appState.editingPropertyId = null;
+  formSession += 1;
+  clearGeocodePreview();
+  closeCondoFields();
+  formSnapshot = '';
+}
+
+async function requestCloseForm() {
+  if (!$('propertyForm').classList.contains('open')) return;
+  if (isFormDirty()) {
+    const discard = await confirmDialog({
+      title: 'Descartar alterações?',
+      message: 'O que você preencheu neste imóvel ainda não foi salvo.',
+      confirmLabel: 'Descartar',
+      cancelLabel: 'Continuar editando',
+      danger: true
+    });
+    if (!discard) return;
+  }
+  closePropertyForm();
+}
+
+// campo de preço que não se aplica ao negócio fica desabilitado (evita salvar aluguel em imóvel de venda)
+function syncPriceFields() {
+  const deal = $('f_dealType').value;
+  $('f_salePrice').disabled = deal === 'aluguel';
+  $('f_rentPrice').disabled = deal === 'venda';
+}
+
+function clearGeocodePreview() {
+  if (geocodePreviewMarker) { geocodePreviewMarker.remove(); geocodePreviewMarker = null; }
+}
+
+const GEOCODE_CONFIG = {
+  f: { btn: 'btnGeocodeAddress', preview: true },
+  c: { btn: 'btnGeocodeCondo', preview: false }
+};
+
+async function geocodeAddress(prefix) {
+  const street = $(`${prefix}_street`).value.trim();
+  const number = $(`${prefix}_number`).value.trim();
+  const neighborhood = $(`${prefix}_neighborhood`).value.trim();
+  const city = $(`${prefix}_city`).value.trim() || DEFAULT_CITY;
+  if (!street) {
+    showFormErrors([{ field: prefix === 'f' ? 'street' : null, message: 'Preencha ao menos a rua antes de localizar.' }]);
+    if (prefix === 'c') $('c_street').focus();
+    return;
+  }
+  const query = [street, number, neighborhood, city, 'SC', 'Brasil'].filter(Boolean).join(', ');
+  const { btn: btnId, preview } = GEOCODE_CONFIG[prefix];
+  const btn = $(btnId);
+  const originalLabel = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Buscando...';
+  try {
+    const url = `${NOMINATIM_URL}/search?format=json&limit=1&countrycodes=br&q=${encodeURIComponent(query)}`;
+    const res = await fetch(url, { headers: { 'Accept-Language': 'pt-BR' } });
+    if (!res.ok) throw new Error('Nominatim HTTP ' + res.status);
+    const results = await res.json();
+    const lat = parseFloat(results[0] && results[0].lat);
+    const lng = parseFloat(results[0] && results[0].lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      toast(prefix === 'c'
+        ? 'Endereço do prédio não encontrado. Ele vai usar a posição do imóvel.'
+        : 'Endereço não encontrado. Confira a rua e o número, ou clique no mapa.', { type: 'error' });
+      return;
+    }
+    $(`${prefix}_lat`).value = lat;
+    $(`${prefix}_lng`).value = lng;
+    flyTo([lat, lng], 17);
+    if (preview) {
+      clearGeocodePreview();
+      geocodePreviewMarker = L.marker([lat, lng], { icon: buildMarkerIcon('disponivel', $('f_unitType').value), interactive: false }).addTo(map);
+      updateCoordsHint();
+      clearFieldError('coordinates');
+    }
+    toast('Endereço localizado no mapa.', { type: 'ok', duration: 2500 });
+  } catch (err) {
+    console.error(err);
+    toast('Não foi possível buscar o endereço agora. Tente de novo.', { type: 'error' });
+  } finally {
+    btn.disabled = false;
+    btn.textContent = originalLabel;
+  }
+}
+
+// clique no mapa em modo "adicionar": tenta pré-preencher rua/bairro/cidade (só campos vazios)
+async function prefillAddressFromCoords(lat, lng) {
+  const session = formSession;
+  const street = $('f_street');
+  const originalPlaceholder = street.placeholder;
+  street.placeholder = 'Buscando endereço...';
+  try {
+    const url = `${NOMINATIM_URL}/reverse?format=jsonv2&addressdetails=1&zoom=18&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}`;
+    const res = await fetch(url, { headers: { 'Accept-Language': 'pt-BR' } });
+    if (!res.ok) throw new Error('Nominatim HTTP ' + res.status);
+    const data = await res.json();
+    if (session !== formSession || !data || !data.address) return;
+    const a = data.address;
+    const wasClean = serializeForm() === formSnapshot;
+    const fill = (id, value, replaceable = []) => {
+      const el = $(id);
+      const v = cleanString(value, 200);
+      if (v && (el.value.trim() === '' || replaceable.includes(el.value.trim()))) el.value = v;
+    };
+    fill('f_street', a.road || a.pedestrian || a.residential || a.footway);
+    fill('f_number', a.house_number);
+    fill('f_neighborhood', a.suburb || a.neighbourhood || a.quarter || a.city_district);
+    fill('f_city', a.city || a.town || a.municipality || a.village, [DEFAULT_CITY]);
+    if (wasClean) formSnapshot = serializeForm(); // preenchimento automático não conta como edição
+  } catch (err) {
+    console.warn('[endereço] busca reversa falhou', err);
+  } finally {
+    street.placeholder = originalPlaceholder;
+  }
+}
+
+function resetCondoFields() {
+  ['c_name', 'c_street', 'c_number', 'c_neighborhood', 'c_description', 'c_lat', 'c_lng', 'c_monthlyFee'].forEach((id) => { $(id).value = ''; });
+  $('c_city').value = DEFAULT_CITY;
+  CONDO_AMENITIES.forEach((k) => { $(`c_${k}`).checked = false; });
+  condoFormPhotos = [];
+  renderCondoPhotoThumbs();
+}
+
+function openCondoFields(mode) {
+  condoFormMode = mode;
+  editingCondoId = mode === 'edit' ? $('f_condoId').value || null : null;
+  resetCondoFields();
+  const condo = editingCondoId ? appState.condosById[editingCondoId] : null;
+  if (condo) {
+    const a = condo.address || {};
+    $('c_name').value = condo.name;
+    $('c_street').value = a.street || '';
+    $('c_number').value = a.number || '';
+    $('c_neighborhood').value = a.neighborhood || '';
+    $('c_city').value = a.city || DEFAULT_CITY;
+    $('c_description').value = condo.description || '';
+    $('c_monthlyFee').value = condo.monthlyFee || '';
+    if (condo.coordinates) { $('c_lat').value = condo.coordinates[0]; $('c_lng').value = condo.coordinates[1]; }
+    CONDO_AMENITIES.forEach((k) => { $(`c_${k}`).checked = !!condo[k]; });
+    condoFormPhotos = condo.photos.slice();
+    renderCondoPhotoThumbs();
+  }
+  $('condoFieldsTitle').textContent = mode === 'edit' ? 'Editar condomínio' : 'Novo condomínio';
+  $('condoFields').hidden = false;
+  syncCondoButtons();
+  $('c_name').focus();
+}
+
+function closeCondoFields() {
+  condoFormMode = null;
+  editingCondoId = null;
+  resetCondoFields();
+  $('condoFields').hidden = true;
+  syncCondoButtons();
+}
+
+function syncCondoButtons() {
+  const hasCondo = !!$('f_condoId').value;
+  $('btnEditCondo').hidden = !hasCondo || condoFormMode === 'edit';
+  $('btnNewCondo').hidden = condoFormMode === 'new';
+}
+
+async function saveCondoFromForm(propertyCoords) {
+  if (!condoFormMode) return null;
+  const name = $('c_name').value.trim();
+  if (!name) {
+    if (condoFormMode === 'edit') throw userError('Informe o nome do condomínio.');
+    return null; // "novo condomínio" aberto e deixado em branco: ignora, como antes
+  }
+  const base = condoFormMode === 'edit' ? appState.condosById[editingCondoId] : null;
+  const cLat = toNumberOrNull($('c_lat').value);
+  const cLng = toNumberOrNull($('c_lng').value);
+  const condo = normalizeCondo({
+    ...(base || {}),
+    id: base ? base.id : uid('c'),
+    name,
+    address: {
+      street: $('c_street').value,
+      number: $('c_number').value,
+      neighborhood: $('c_neighborhood').value,
+      city: $('c_city').value || DEFAULT_CITY
+    },
+    coordinates: cLat !== null && cLng !== null ? [cLat, cLng] : ((base && base.coordinates) || propertyCoords || null),
+    description: $('c_description').value,
+    photos: condoFormPhotos.slice(),
+    monthlyFee: $('c_monthlyFee').value,
+    ...Object.fromEntries(CONDO_AMENITIES.map((k) => [k, $(`c_${k}`).checked]))
+  });
+  await dbPut('condos', condo);
+  // se o imóvel falhar depois, salvar de novo atualiza este condomínio em vez de criar outro
+  condoFormMode = 'edit';
+  editingCondoId = condo.id;
+  const idx = appState.condos.findIndex((c) => c.id === condo.id);
+  if (idx >= 0) appState.condos[idx] = condo; else appState.condos.push(condo);
+  appState.condosById[condo.id] = condo;
+  refreshCondoSelect();
+  return condo.id;
+}
+
+function refreshCondoSelect() {
+  const select = $('f_condoId');
+  const current = select.value;
+  const sorted = [...appState.condos].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  select.innerHTML = '<option value="">Nenhum</option>' +
+    sorted.map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('');
+  select.value = appState.condosById[current] ? current : '';
+}
+
+function readPropertyForm() {
+  const existing = appState.editingPropertyId ? findProperty(appState.editingPropertyId) : null;
+  const lat = toNumberOrNull($('f_lat').value);
+  const lng = toNumberOrNull($('f_lng').value);
+  const isLaunch = $('f_isLaunch').checked;
+  const dealType = $('f_dealType').value;
+  const now = Date.now();
+  return {
+    ...(existing || {}),
+    id: existing ? existing.id : uid('p'),
+    label: $('f_label').value.trim(),
+    status: $('f_status').value,
+    dealType,
+    unitType: $('f_unitType').value,
+    salePrice: dealType === 'aluguel' ? 0 : Number($('f_salePrice').value) || 0,
+    rentPrice: dealType === 'venda' ? 0 : Number($('f_rentPrice').value) || 0,
+    constructedArea: Number($('f_constructedArea').value) || 0,
+    landArea: Number($('f_landArea').value) || 0,
+    rooms: Number($('f_rooms').value) || 0,
+    suites: Number($('f_suites').value) || 0,
+    bathrooms: Number($('f_bathrooms').value) || 0,
+    parkingSpaces: Number($('f_parkingSpaces').value) || 0,
+    floor: $('f_floor').value !== '' ? Number($('f_floor').value) : null,
+    furnished: $('f_furnished').value,
+    petsAllowed: $('f_petsAllowed').value === 'true',
+    isLaunch,
+    totalUnits: isLaunch ? (Number($('f_totalUnits').value) || 0) : 0,
+    availableUnits: isLaunch ? (Number($('f_availableUnits').value) || 0) : 0,
+    address: {
+      street: $('f_street').value.trim(),
+      number: $('f_number').value.trim(),
+      neighborhood: $('f_neighborhood').value.trim(),
+      city: $('f_city').value.trim(),
+      complement: $('f_complement').value.trim()
+    },
+    coordinates: lat !== null && lng !== null ? [lat, lng] : null,
+    agentResponsible: $('f_agentResponsible').value.trim(),
+    condoId: $('f_condoId').value || null,
+    notes: $('f_notes').value.trim(),
+    photos: formPhotos.slice(),
+    createdAt: existing ? existing.createdAt : now,
+    updatedAt: now
+  };
+}
+
+const FIELD_IDS = {
+  unitType: 'f_unitType', dealType: 'f_dealType', salePrice: 'f_salePrice', rentPrice: 'f_rentPrice',
+  street: 'f_street', totalUnits: 'f_totalUnits', availableUnits: 'f_availableUnits', coordinates: 'btnGeocodeAddress'
+};
+
+function clearFieldError(field) {
+  const el = $(FIELD_IDS[field]);
+  if (el) el.removeAttribute('aria-invalid');
+}
+
+function clearFormErrors() {
+  const errorsEl = $('formErrors');
+  errorsEl.textContent = '';
+  errorsEl.classList.remove('show');
+  Object.keys(FIELD_IDS).forEach(clearFieldError);
+}
+
+function showFormErrors(errors) {
+  clearFormErrors();
+  const errorsEl = $('formErrors');
+  const list = document.createElement('ul');
+  errors.forEach(({ message }) => {
+    const li = document.createElement('li');
+    li.textContent = message;
+    list.append(li);
+  });
+  errorsEl.append(list);
+  errorsEl.classList.add('show');
+  let first = null;
+  errors.forEach(({ field }) => {
+    const el = field && $(FIELD_IDS[field]);
+    if (!el) return;
+    el.setAttribute('aria-invalid', 'true');
+    if (!first) first = el;
+  });
+  if (first) {
+    if (first.id === 'f_totalUnits' || first.id === 'f_availableUnits') $('launchUnitsFields').hidden = false;
+    first.focus();
+    first.scrollIntoView({ block: 'center', behavior: reduceMotion.matches ? 'auto' : 'smooth' });
+  }
+}
+
+function setFormBusy(busy) {
+  formBusy = busy;
+  const btn = $('btnSaveForm');
+  btn.disabled = busy;
+  btn.textContent = busy ? 'Salvando...' : 'Salvar';
+}
+
+async function savePropertyForm(event) {
+  event.preventDefault();
+  if (formBusy) return;
+  const property = readPropertyForm();
+  const errors = validateProperty(property);
+  if (errors.length) { showFormErrors(errors); return; }
+  clearFormErrors();
+  const existing = findProperty(property.id);
+  setFormBusy(true);
+  try {
+    const condoId = await saveCondoFromForm(property.coordinates);
+    if (condoId) property.condoId = condoId;
+    property.statusChangedAt = existing && existing.status === property.status
+      ? (existing.statusChangedAt || existing.updatedAt || property.updatedAt)
+      : property.updatedAt;
+    await dbPut('properties', property);
+  } catch (err) {
+    console.error(err);
+    showFormErrors([{ field: null, message: err.userMessage || 'Não foi possível salvar o imóvel. Tente de novo.' }]);
+    return;
+  } finally {
+    setFormBusy(false);
+  }
+  const idx = appState.properties.findIndex((p) => p.id === property.id);
+  if (idx >= 0) appState.properties[idx] = property; else appState.properties.push(property);
+  upsertMarker(property);
+  if (appState.mapMode === 'condominio') renderCondoMarkers();
+  notifyPropertiesUpdated();
+  closePropertyForm();
+  toast(existing ? 'Alterações salvas.' : 'Imóvel salvo.', {
+    type: 'ok',
+    action: existing ? null : { label: 'Ver detalhes', onClick: () => openPropertyDetail(property.id) }
+  });
+}
+
+/* === SECTION: ADD MODE === */
+function setAddMode(on) {
+  appState.addMode = on;
+  $('btnAddProperty').classList.toggle('active', on);
+  $('btnAddProperty').setAttribute('aria-pressed', String(on));
+  $('map').classList.toggle('add-mode', on);
+  $('addHint').hidden = !on;
+}
+
+function startAddMode() {
+  if (currentRoute.view !== 'mapa') navigate('#/mapa');
+  if (appState.mapMode !== 'unidade') setMapMode('unidade');
+  setDrawer(false);
+  setAddMode(!appState.addMode);
+}
+
+/* === SECTION: PHOTOS === */
+let formPhotos = [];
+let condoFormPhotos = [];
+
+async function resizeImageToBlob(file, maxWidth) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error('Imagem ilegível'));
+      image.src = url;
+    });
+    const scale = Math.min(1, maxWidth / img.naturalWidth);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(img.naturalWidth * scale);
+    canvas.height = Math.round(img.naturalHeight * scale);
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    return await new Promise((resolve, reject) => {
+      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Falha ao gerar imagem'))), 'image/jpeg', 0.85);
+    });
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+// reencoda em JPEG pelo canvas (descarta metadados/conteúdo que não seja pixel)
+async function addPhotos(fileList, target) {
+  const all = Array.from(fileList || []);
+  let failed = 0;
+  let overLimit = 0;
+  for (const file of all) {
+    if (target.length >= MAX_PHOTOS) { overLimit += 1; continue; }
+    if (!file.type.startsWith('image/')) { failed += 1; continue; }
+    try {
+      target.push(await resizeImageToBlob(file, 1600));
+    } catch (err) {
+      console.warn('[fotos]', file.name, err);
+      failed += 1;
+    }
+  }
+  if (failed) toast(`Não foi possível ler ${failed === 1 ? '1 arquivo' : `${failed} arquivos`}. Use fotos JPG, PNG ou WebP.`, { type: 'error' });
+  if (overLimit) toast(`Limite de ${MAX_PHOTOS} fotos por cadastro. ${plural(overLimit, 'foto ficou', 'fotos ficaram')} de fora.`, { type: 'error' });
+}
+
+function renderPhotoThumbnails(photos, wrapId, onRemove) {
+  const wrap = $(wrapId);
+  wrap.innerHTML = '';
+  photos.forEach((blob, idx) => {
+    const thumb = document.createElement('div');
+    thumb.className = 'photo-thumb';
+    const img = document.createElement('img');
+    img.src = blobUrl(blob);
+    img.alt = `Foto ${idx + 1}`;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'photo-thumb-remove';
+    remove.textContent = '×';
+    remove.setAttribute('aria-label', `Remover foto ${idx + 1}`);
+    remove.addEventListener('click', () => onRemove(idx));
+    thumb.append(img, remove);
+    wrap.append(thumb);
+  });
+}
+
+function renderFormPhotoThumbs() {
+  renderPhotoThumbnails(formPhotos, 'photoThumbs', (idx) => { formPhotos.splice(idx, 1); renderFormPhotoThumbs(); });
+}
+
+function renderCondoPhotoThumbs() {
+  renderPhotoThumbnails(condoFormPhotos, 'condoPhotoThumbs', (idx) => { condoFormPhotos.splice(idx, 1); renderCondoPhotoThumbs(); });
+}
+
+/* === SECTION: FILTERS === */
+// Alpine só cuida da UI dos filtros; o filtro em si roda em applyFilters() (funciona mesmo sem Alpine)
+function filterApp() {
+  return {
+    filters: defaultFilters(),
+    unitTypeOptions: UNIT_TYPES.map((v) => ({ value: v, label: UNIT_TYPE_LABELS[v] })),
+    statusOptions: STATUS_OPTIONS.map((v) => ({ value: v, label: STATUS_LABELS[v] })),
+    typeIcons: TYPE_ICONS,
+    amenityOptions: Object.entries(AMENITY_LABELS).map(([value, label]) => ({ value, label })),
+    init() {
+      window.addEventListener('set-filters', (e) => {
+        this.filters = { ...defaultFilters(), ...(e.detail || {}) };
+        this.apply();
+      });
+      this.apply();
+    },
+    apply() { applyFilters(this.filters); },
+    toggleIn(key, value) {
+      const list = this.filters[key];
+      this.filters[key] = list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
+      this.apply();
+    },
+    hasFilters() { return JSON.stringify(cleanFilters(this.filters)) !== JSON.stringify(defaultFilters()); },
+    reset() {
+      this.filters = defaultFilters();
+      this.apply();
+    }
+  };
+}
+
+// Filtros que ficam atrás de "Mais filtros"; o badge no <summary> evita filtro oculto ativo sem aviso.
+function advancedFiltersActiveCount(f) {
+  const set = (v) => v != null && v !== '';
+  return [
+    set(f.bathroomsMin), set(f.parkingMin), set(f.suitesMin), set(f.areaMin) || set(f.areaMax),
+    f.furnished !== 'qualquer', f.petsAllowed !== 'qualquer',
+    f.neighborhood.trim() !== '', f.agentResponsible.trim() !== '', f.amenities.length > 0
+  ].filter(Boolean).length;
+}
+
+(function selfCheckAdvancedFilters() {
+  console.assert(advancedFiltersActiveCount(defaultFilters()) === 0, 'ASSERT FAIL: advancedFiltersActiveCount deveria ser 0 sem filtros');
+  console.assert(advancedFiltersActiveCount({ ...defaultFilters(), bathroomsMin: 2, areaMax: 90, areaMin: 50, amenities: ['pool', 'gym'], neighborhood: ' ', priceMin: 1 }) === 3, 'ASSERT FAIL: advancedFiltersActiveCount deveria contar banheiros+área+amenidades e ignorar básicos/vazios');
+  console.assert(JSON.stringify(cleanFilters({ ...defaultFilters(), priceMax: '' })) === JSON.stringify(defaultFilters()), 'ASSERT FAIL: cleanFilters deveria tratar campo apagado como sem filtro');
+  console.log('[self-check] Filtros avançados OK');
+})();
+
+function applyFilters(rawFilters) {
+  lastFilters = cleanFilters(rawFilters);
+  const filtered = appState.properties.filter((p) => matchesFilters(p, appState.condosById, lastFilters));
+  const filteredIds = new Set(filtered.map((p) => p.id));
+  Object.entries(markersById).forEach(([id, marker]) => {
+    const shouldShow = filteredIds.has(id);
+    const isShown = markersLayer.hasLayer(marker);
+    if (shouldShow && !isShown) marker.addTo(markersLayer);
+    if (!shouldShow && isShown) markersLayer.removeLayer(marker);
+  });
+  $('resultCount').textContent = filtered.length === 1 ? '1 imóvel encontrado' : `${filtered.length} imóveis encontrados`;
+  if (appState.mapMode === 'condominio') renderCondoMarkers();
+  renderList(filtered);
+}
+
+/* === SECTION: LIST === */
+function renderList(properties) {
+  const wrap = $('listItems');
+  if (!properties.length) {
+    const none = appState.properties.length === 0;
+    wrap.innerHTML = `<div class="list-empty">
+      <p>${none ? 'Nenhum imóvel cadastrado ainda.' : 'Nenhum imóvel com esses filtros.'}</p>
+      ${none
+        ? '<button type="button" data-action="start-add">Adicionar imóvel</button>'
+        : '<button type="button" class="ghost" data-action="reset-filters">Limpar filtros</button>'}
+    </div>`;
+    return;
+  }
+  wrap.innerHTML = properties.map((p) => {
+    const id = escapeHtml(p.id);
+    const addr = p.address || {};
+    const photo = photoUrls(p)[0];
+    const specs = specsHtml(p, ['rooms', 'bathrooms', 'constructedArea']);
+    return `<article class="list-item" data-action="focus-map" data-id="${id}">
+      ${photo
+        ? `<img src="${escapeHtml(photo)}" class="list-item-photo" alt="" loading="lazy">`
+        : `<div class="list-item-photo list-item-photo-empty">${TYPE_ICONS[p.unitType] || ICONS.house}</div>`}
+      <div class="list-item-body">
+        <div class="list-item-top">
+          <button type="button" class="list-item-title" data-action="detail" data-id="${id}">${escapeHtml(priceLabelFor(p))}</button>
+          ${statusPillHtml(p.status, 'list-item-status', STATUS_TEXT_COLORS)}
+        </div>
+        <div class="list-item-addr">${escapeHtml(p.label || UNIT_TYPE_LABELS[p.unitType] || p.unitType)} · ${escapeHtml(addr.neighborhood || '-')}</div>
+        ${specs ? `<div class="list-item-specs">${specs}</div>` : ''}
+        ${p.isLaunch ? unitStepperHtml(p, { compact: true }) : ''}
+      </div>
+    </article>`;
+  }).join('');
+}
+
+/* === SECTION: BACKUP === */
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
+// só aceita data: URL de imagem (antes era fetch(dataUrl): uma URL http no backup virava requisição de rede)
+const DATA_URL_RE = /^data:(image\/(?:jpeg|png|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/;
+function dataUrlToBlob(dataUrl) {
+  if (typeof dataUrl !== 'string' || dataUrl.length > 20000000) return null;
+  const m = DATA_URL_RE.exec(dataUrl);
+  if (!m) return null;
+  try {
+    const bin = atob(m[2]);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: m[1] });
+  } catch {
+    return null;
+  }
+}
+
+(function selfCheckBackup() {
+  console.assert(dataUrlToBlob('https://exemplo.com/x.png') === null, 'ASSERT FAIL: dataUrlToBlob deveria recusar URL http');
+  console.assert(dataUrlToBlob('data:text/html;base64,PGI+') === null, 'ASSERT FAIL: dataUrlToBlob deveria recusar tipo não imagem');
+  const blob = dataUrlToBlob('data:image/png;base64,iVBORw0KGgo=');
+  console.assert(blob instanceof Blob && blob.size === 8 && blob.type === 'image/png', 'ASSERT FAIL: dataUrlToBlob deveria decodificar PNG');
+  console.log('[self-check] Backup OK');
+})();
+
+async function photosToBase64(record) {
+  const photos = [];
+  for (const blob of record.photos || []) photos.push(await blobToBase64(blob));
+  return { ...record, photos };
+}
+
+async function exportBackup() {
+  const btn = $('btnExport');
+  btn.disabled = true;
+  try {
+    const properties = (await dbGetAll('properties')).map(normalizeProperty).filter(Boolean);
+    const condos = (await dbGetAll('condos')).map(normalizeCondo).filter(Boolean);
+    const payload = {
+      version: 2,
+      exportedAt: new Date().toISOString(),
+      properties: await Promise.all(properties.map(photosToBase64)),
+      condos: await Promise.all(condos.map(photosToBase64)) // v1 perdia as fotos dos prédios
+    };
+    const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `mapa-imoveis-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast(`Backup exportado: ${plural(properties.length, 'imóvel', 'imóveis')} e ${plural(condos.length, 'condomínio', 'condomínios')}.`, { type: 'ok' });
+  } catch (err) {
+    console.error(err);
+    toast('Não foi possível exportar o backup.', { type: 'error' });
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function decodeRecordPhotos(record) {
+  const photos = (Array.isArray(record.photos) ? record.photos : []).map(dataUrlToBlob).filter(Boolean);
+  return { ...record, photos };
+}
+
+async function importBackup(file) {
+  if (file.size > 300 * 1024 * 1024) { toast('Arquivo grande demais para importar (máx. 300 MB).', { type: 'error' }); return; }
+  let payload;
+  try {
+    payload = JSON.parse(await file.text());
+  } catch (err) {
+    console.error(err);
+    toast('Arquivo de backup inválido ou corrompido.', { type: 'error' });
+    return;
+  }
+  if (!payload || !Array.isArray(payload.properties) || !Array.isArray(payload.condos)) {
+    toast('Esse arquivo não é um backup do mapa (faltam imóveis/condomínios).', { type: 'error' });
+    return;
+  }
+  const condos = payload.condos.map((c) => normalizeCondo(decodeRecordPhotos(c))).filter(Boolean);
+  const properties = payload.properties.map((p) => normalizeProperty(decodeRecordPhotos(p))).filter(Boolean);
+  const skipped = payload.properties.length + payload.condos.length - properties.length - condos.length;
+  const ok = await confirmDialog({
+    title: 'Importar backup?',
+    message: `${plural(properties.length, 'imóvel', 'imóveis')} e ${plural(condos.length, 'condomínio', 'condomínios')}. Registros com o mesmo código serão substituídos; os demais continuam como estão.`,
+    confirmLabel: 'Importar'
+  });
+  if (!ok) return;
+  try {
+    await dbPutMany('condos', condos);
+    await dbPutMany('properties', properties);
+    await loadAllProperties();
+    if (appState.mapMode === 'condominio') renderCondoMarkers();
+    toast(`Importação concluída: ${plural(properties.length, 'imóvel', 'imóveis')} e ${plural(condos.length, 'condomínio', 'condomínios')}.${skipped ? ` ${plural(skipped, 'registro inválido ignorado', 'registros inválidos ignorados')}.` : ''}`, { type: 'ok', duration: 7000 });
+  } catch (err) {
+    console.error(err);
+    toast('Erro ao importar o backup. Nada foi alterado nos imóveis.', { type: 'error' });
+  }
+}
+
+/* === SECTION: LAYOUT === */
+function setDrawer(open) {
+  $('sidebar').classList.toggle('open', open);
+  $('drawerBackdrop').classList.toggle('show', open);
+  $('btnHudFilter').setAttribute('aria-expanded', String(open || (!narrowMq.matches && !$('sidebar').classList.contains('collapsed'))));
+}
+
+function setListHidden(hidden, { persist = false } = {}) {
+  $('listPanel').classList.toggle('hidden', hidden);
+  $('btnToggleList').textContent = hidden ? 'Mostrar lista' : 'Ocultar lista';
+  $('btnToggleList').setAttribute('aria-expanded', String(!hidden));
+  if (persist) savePrefs({ listVisible: !hidden });
+}
+
+function setSidebarCollapsed(collapsed, { persist = true } = {}) {
+  // largura arrastada fica inline e venceria o .collapsed; guarda e restaura
+  const sb = $('sidebar');
+  if (collapsed) { if (sb.style.width) sb.dataset.w = sb.style.width; sb.style.width = ''; } else { sb.style.width = sb.dataset.w || ''; }
+  sb.classList.toggle('collapsed', collapsed);
+  $('btnCollapseSidebar').classList.toggle('collapsed', collapsed);
+  const label = collapsed ? 'Mostrar filtros' : 'Ocultar filtros';
+  $('btnCollapseSidebar').title = label;
+  $('btnCollapseSidebar').setAttribute('aria-label', label);
+  $('btnCollapseSidebar').setAttribute('aria-expanded', String(!collapsed));
+  $('btnHudFilter').setAttribute('aria-expanded', String(!collapsed));
+  if (persist) savePrefs({ sidebarCollapsed: collapsed });
+}
+
+function initSidebarResize() {
+  const handle = $('sidebarResizeHandle');
+  const sidebar = $('sidebar');
+  let dragging = false;
+  handle.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('#btnCollapseSidebar') || sidebar.classList.contains('collapsed')) return;
+    dragging = true;
+    handle.setPointerCapture(e.pointerId);
+    handle.classList.add('dragging');
+    e.preventDefault();
+  });
+  handle.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const left = sidebar.getBoundingClientRect().left;
+    sidebar.style.width = `${Math.round(Math.min(600, Math.max(260, e.clientX - left)))}px`;
+  });
+  const stop = () => {
+    if (!dragging) return;
+    dragging = false;
+    handle.classList.remove('dragging');
+    savePrefs({ sidebarWidth: parseInt(sidebar.style.width, 10) || null });
+  };
+  handle.addEventListener('pointerup', stop);
+  handle.addEventListener('pointercancel', stop);
+}
+
+function applyLayoutPrefs() {
+  const width = Number(prefs.sidebarWidth);
+  if (width >= 260 && width <= 600) $('sidebar').style.width = `${width}px`;
+  if (prefs.sidebarCollapsed && !narrowMq.matches) setSidebarCollapsed(true, { persist: false });
+  setListHidden(!(prefs.listVisible && !narrowMq.matches));
+}
+
+/* === SECTION: ACTIONS (delegação) === */
+const ACTIONS = {
+  detail: (el) => openPropertyDetail(el.dataset.id),
+  edit: (el) => { const p = findProperty(el.dataset.id); if (p) { map.closePopup(); openPropertyForm(null, p); } },
+  delete: (el) => deleteProperty(el.dataset.id),
+  simulate: (el) => { const p = findProperty(el.dataset.id); if (p) simulateFinancing(p); },
+  units: (el) => adjustAvailableUnits(el.dataset.id, Number(el.dataset.delta) || 0),
+  'focus-map': (el) => { focusPropertyOnMap(el.dataset.id); if (narrowMq.matches) setListHidden(true); },
+  agenciar: (el) => registerAgencyRequest(el.dataset.id),
+  'condo-gallery': (el) => condoGalleryStep(el, Number(el.dataset.delta) || 0),
+  'detail-photo': (el) => {
+    const p = findProperty(currentRoute.id);
+    if (!p) return;
+    detailPhotoIdx = Number(el.dataset.idx) || 0;
+    renderDetailGallery(p);
+  },
+  'toggle-desc': (el) => toggleDetailDescription(el),
+  'sales-period': (el) => { dashSalesPeriodDays = Number(el.dataset.days) || 30; renderSalesCard(); },
+  kpi: (el) => {
+    const detail = el.dataset.status ? { status: [el.dataset.status] } : {};
+    window.dispatchEvent(new CustomEvent('set-filters', { detail }));
+    if (!window.Alpine) applyFilters({ ...defaultFilters(), ...detail });
+    navigate('#/mapa');
+    setListHidden(false);
+  },
+  'reset-filters': () => {
+    window.dispatchEvent(new CustomEvent('set-filters', { detail: {} }));
+    if (!window.Alpine) applyFilters(defaultFilters());
+  },
+  'start-add': () => startAddMode()
+};
+
+function isTypingTarget(el) {
+  return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+}
+
+function initActions() {
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest('[data-action]');
+    if (!el || el.disabled) return;
+    const handler = ACTIONS[el.dataset.action];
+    if (!handler) return;
+    e.preventDefault();
+    handler(el);
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (document.querySelector('dialog[open]')) return; // o próprio <dialog> trata
+      if ($('propertyForm').classList.contains('open')) {
+        // sem preventDefault, o mesmo Esc vira "close request" e fecha na hora o <dialog> de confirmação recém-aberto
+        e.preventDefault();
+        requestCloseForm();
+        return;
+      }
+      if (appState.addMode) { setAddMode(false); return; }
+      if ($('sidebar').classList.contains('open')) setDrawer(false);
+      return;
+    }
+    if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !isTypingTarget(e.target) && !document.querySelector('dialog[open]')) {
+      e.preventDefault();
+      $('quickSearch').focus();
+      $('quickSearch').select();
+    }
+  });
+}
+
+function bindUi() {
+  // mapa e amenidades
+  $('amenityItems').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-key]');
+    if (!btn) return;
+    togglePoiCategory(btn.dataset.key);
+    btn.classList.toggle('off', !poiEnabled[btn.dataset.key]);
+    btn.setAttribute('aria-pressed', String(poiEnabled[btn.dataset.key]));
+  });
+  $('btnAmenityToggle').addEventListener('click', () => {
+    $('btnAmenityToggle').setAttribute('aria-expanded', String($('amenityBox').classList.toggle('open')));
+  });
+  map.on('moveend', () => {
+    clearTimeout(poiFetchTimer);
+    poiFetchTimer = setTimeout(fetchAndRenderPois, 600);
+  });
+  map.on('click', (e) => {
+    if (!appState.addMode) return;
+    setAddMode(false);
+    openPropertyForm([e.latlng.lat, e.latlng.lng], null);
+    prefillAddressFromCoords(e.latlng.lat, e.latlng.lng);
+  });
+  new ResizeObserver(() => map.invalidateSize()).observe($('map'));
+
+  // cabeçalho e navegação
+  $('tabMap').addEventListener('click', () => navigate('#/mapa'));
+  $('tabDashboard').addEventListener('click', () => navigate('#/painel'));
+  $('tabFinancing').addEventListener('click', () => navigate('#/financiamento'));
+  $('btnDetailBack').addEventListener('click', leaveDetail);
+  $('btnAddProperty').addEventListener('click', startAddMode);
+  $('btnAddCancel').addEventListener('click', () => setAddMode(false));
+  $('btnAddByAddress').addEventListener('click', () => { setAddMode(false); openPropertyForm(null, null); });
+  $('quickSearch').addEventListener('input', () => { if (currentRoute.view !== 'mapa') navigate('#/mapa'); });
+  $('btnExport').addEventListener('click', exportBackup);
+  $('btnImport').addEventListener('click', () => $('importFileInput').click());
+  $('importFileInput').addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (file) importBackup(file);
+    e.target.value = '';
+  });
+
+  // formulário
+  $('propertyFormEl').addEventListener('submit', savePropertyForm);
+  $('btnCancelForm').addEventListener('click', requestCloseForm);
+  $('formBackdrop').addEventListener('click', requestCloseForm);
+  $('btnGeocodeAddress').addEventListener('click', () => geocodeAddress('f'));
+  $('btnGeocodeCondo').addEventListener('click', () => geocodeAddress('c'));
+  $('btnNewCondo').addEventListener('click', () => { if (condoFormMode === 'new') closeCondoFields(); else openCondoFields('new'); });
+  $('btnEditCondo').addEventListener('click', () => openCondoFields('edit'));
+  $('btnCondoDiscard').addEventListener('click', closeCondoFields);
+  $('f_condoId').addEventListener('change', () => { if (condoFormMode === 'edit') closeCondoFields(); else syncCondoButtons(); });
+  $('f_dealType').addEventListener('change', syncPriceFields);
+  $('f_isLaunch').addEventListener('change', () => { $('launchUnitsFields').hidden = !$('f_isLaunch').checked; });
+  $('propertyFormEl').addEventListener('input', (e) => {
+    if (e.target.getAttribute('aria-invalid')) e.target.removeAttribute('aria-invalid');
+  });
+  $('f_photos').addEventListener('change', async (e) => {
+    await addPhotos(e.target.files, formPhotos);
+    renderFormPhotoThumbs();
+    e.target.value = '';
+  });
+  $('c_photos').addEventListener('change', async (e) => {
+    await addPhotos(e.target.files, condoFormPhotos);
+    renderCondoPhotoThumbs();
+    e.target.value = '';
+  });
+
+  // layout
+  narrowMq.addEventListener('change', () => {
+    setDrawer(false);
+    if (narrowMq.matches) setListHidden(true);
+  });
+  $('drawerBackdrop').addEventListener('click', () => setDrawer(false));
+  $('btnDrawerClose').addEventListener('click', () => setDrawer(false));
+  $('btnCollapseSidebar').addEventListener('click', () => setSidebarCollapsed(!$('sidebar').classList.contains('collapsed')));
+  $('btnToggleList').addEventListener('click', () => setListHidden(!$('listPanel').classList.contains('hidden'), { persist: !narrowMq.matches }));
+  $('mapModeToggle').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-mode]');
+    if (btn && appState.mapMode !== btn.dataset.mode) setMapMode(btn.dataset.mode);
+  });
+  $('btnHudFilter').addEventListener('click', () => {
+    if (narrowMq.matches) setDrawer(!$('sidebar').classList.contains('open'));
+    else setSidebarCollapsed(!$('sidebar').classList.contains('collapsed'));
+  });
+  initSidebarResize();
+
+  // dados mudaram: refiltra, redesenha painel e detalhe aberto
+  window.addEventListener('properties-updated', () => {
+    applyFilters(lastFilters);
+    renderDashboard();
+    if (currentRoute.view === 'imovel') {
+      const property = findProperty(currentRoute.id);
+      if (property) renderDetail(property);
+    }
+  });
+}
+
+function showLoadError(err) {
+  console.error(err);
+  const banner = document.createElement('div');
+  banner.className = 'load-error';
+  banner.setAttribute('role', 'alert');
+  banner.textContent = window.indexedDB
+    ? 'Não foi possível carregar os dados salvos. Recarregue a página; se continuar, exporte um backup em outro navegador.'
+    : 'Este navegador não tem o armazenamento necessário (IndexedDB). Use Chrome, Firefox, Edge ou Safari atualizados.';
+  document.body.prepend(banner);
+}
+
+/* === SECTION: BOOT === */
+// roda já: o script fica no fim do <body>, depois do Leaflet e antes do Alpine (defer)
+(function boot() {
+  initMap();
+  initPoiLayers();
+  renderAmenityLegend();
+  bindUi();
+  initActions();
+  applyLayoutPrefs();
+  syncPoiLayers();
+  if (map.getZoom() < POI_MIN_ZOOM) setPoiStatus('zoom'); else fetchAndRenderPois();
+  window.addEventListener('hashchange', onHashChange);
+  window.addEventListener('popstate', onHashChange); // entradas criadas por pushState
+  renderRoute();
+  renderDashboard();
+  applyFilters(lastFilters);
+  loadAllProperties()
+    .then(() => {
+      appState.loaded = true;
+      if (prefs.mapMode === 'condominio') setMapMode('condominio', { persist: false });
+      renderRoute();
+    })
+    .catch(showLoadError);
+})();

@@ -13,15 +13,16 @@ Unbounded em **todo** o app (UI, títulos, filtros, botões, campos, números), 
 ```html
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@400..700&display=swap" rel="stylesheet">
 ```
 
-Pesos usados em todo o app, sem exceção: 400 (texto), 600 (labels/
-botões ghost), 700 (botões primários, títulos pequenos, destaques de
-apresentação). `financiamento.html` usava 500 e 800 numa exceção não
-documentada aqui — normalizado pra 600/700 e o `<link>` enxugado (não
-carrega mais pesos que nada usa). Qualquer peso novo introduzido depois
-tem que ser um desses dois, nunca um terceiro.
+Unbounded é fonte variável: o `<link>` pede a faixa `400..700` (um arquivo
+só), então todo peso do CSS é real, sem negrito sintético. Antes o link
+carregava 400/500/600 e os 23 usos de 700 eram engrossados pelo navegador.
+
+Pesos em uso: 400 (texto corrido), 500 (títulos de seção e números grandes),
+600 (labels, botões secundários), 700 (botões primários, destaques). Nada
+fora de 400 a 700.
 
 `--sans: 'Unbounded', system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;` e `--display: var(--sans);`
 
@@ -84,7 +85,7 @@ Valores do financiamento seguem a fonte do app (Unbounded), não monoespaçada.
 
 ## Regra de skin de botão
 
-**Primário** — ação principal (salvar, ver detalhes, apresentar, 💰):
+**Primário**: ação principal (salvar, ver detalhes, apresentar, simular):
 
 ```css
 background: var(--accent);
@@ -96,7 +97,7 @@ cursor: pointer;
 
 **CTA adicionar**: `#btnAddProperty` segue o primário (vermelho sólido, raio 12px). `.active` (modo "marcar no mapa") usa `var(--ok-fg)` + branco.
 
-**Ghost** — ação secundária (cancelar, ocultar, excluir):
+**Ghost**: ação secundária (cancelar, ocultar, excluir):
 
 ```css
 background: transparent;
@@ -192,8 +193,11 @@ tonal: `--bg` (página) < `--panel` (sidebar, header, cartões, formulário) <
 `--panel-2` (botão secundário, chip, campo, aba). O contraste vem do texto
 (`--text` sobre `--panel-2`), nunca de uma linha. Botão secundário ("ghost")
 é preenchido com `--panel-2`, não transparente com contorno. Linhas só em
-tabela e lista de dados (`border-bottom` de linha). Foco de teclado segue
-com `outline` vermelho.
+tabela e lista de dados (`border-bottom` de linha). Foco de teclado:
+`outline: 2px solid var(--accent-text)` com `offset 2px` em todo elemento
+interativo (`:focus-visible`), inclusive campos do financiamento (antes
+`outline: none` sem substituto). Campo com erro de validação ganha
+`aria-invalid="true"` e contorno `--warn-text`.
 
 "Limpar" (filtros) é botão sólido (raio 10px) e só aparece quando há filtro ativo
 (`hasFilters()`); ao clicar zera os filtros e some.
@@ -201,3 +205,84 @@ com `outline` vermelho.
 ## Separação de seções
 
 `.shell` tem `padding: 12px; gap: 12px`: header, lateral de filtros, painel do mapa (cabeçalho + mapa) e telas (painel de vendas, financiamento) são **blocos arredondados (20px) separados por espaço**, nunca coladas. No financiamento (iframe) o cabeçalho "Proposta de Financiamento" é um bloco próprio e os blocos numerados têm 24px de intervalo.
+
+## Camadas (z-index)
+
+Tokens no `:root`, nunca número solto acima do Leaflet (que usa até 1000):
+
+```css
+--z-list: 1100; --z-drawer-backdrop: 1190; --z-drawer: 1200;
+--z-form-backdrop: 1290; --z-form: 1300; --z-toast: 1400;
+```
+
+`<dialog>` de confirmação fica na top layer do navegador, acima de tudo.
+
+## Feedback e confirmação
+
+- **Toast** (`toast(msg, { type, action, duration })`): pilha centralizada
+  embaixo (`.toaster`, máx. 3). `type` = `info` | `ok` | `error` (erro usa
+  `role="alert"`). Ação opcional à direita (ex. "Desfazer", "Ver detalhes").
+  Substitui todo `alert()`.
+- **Desfazer em vez de perguntar**: excluir imóvel e arrastar pino salvam na
+  hora e oferecem "Desfazer" no toast. Confirmação só para o que não volta
+  (importar backup, descartar formulário editado, nova proposta).
+- **Confirmação** (`confirmDialog({ title, message, confirmLabel, danger })`):
+  `<dialog>` nativo (`#confirmDialog`), devolve `Promise<boolean>`, Esc
+  cancela, foco começa em "Cancelar". Substitui `confirm()`. Rótulo do botão
+  diz o que acontece ("Importar", "Descartar", "Limpar tudo"), nunca "OK".
+- **Modo marcar no mapa**: faixa `#addHint` no topo do mapa (tokens escuros)
+  com "Usar endereço" e "Cancelar"; Esc sai.
+- **Estado vazio**: lista sem imóveis oferece "Adicionar imóvel"; lista
+  filtrada sem resultado oferece "Limpar filtros". Painel vazio mostra
+  `#dashEmpty` no lugar dos cartões.
+- **Amenidades**: `#amenityStatus` diz por que não há pontos (zoom baixo,
+  buscando, falha de rede).
+
+## Navegação (rotas)
+
+Hash router: `#/mapa` (padrão), `#/painel`, `#/financiamento`,
+`#/imovel/<id>`. Recarregar a página mantém a tela; voltar do navegador
+funciona. Aba ativa usa `aria-current="page"`; telas usam o atributo
+`hidden` (`[hidden] { display: none !important }`).
+
+## Painel de vendas
+
+KPIs são **botões**: clicar em "Vendidos" abre o mapa já filtrado por esse
+status, com a lista visível. Período do balanço (Mês, Trimestre, Semestre,
+Ano) é seletor segmentado (`.seg-group`), não `<select>`. Balanço conta pela
+data em que o status mudou (`statusChangedAt`), não pela última edição.
+Valores numéricos em colunas usam `.num` (`tabular-nums`). Abaixo de 600px
+os KPIs viram grade de 2 colunas com o total ocupando a linha inteira.
+
+## Detalhe do imóvel
+
+Ações no topo (Editar, Simular financiamento, Ver no mapa), "Excluir" no
+rodapé em texto vermelho (`.danger-text`). Ficha em lista de definição
+(`.detail-facts`, 2 colunas, 1 abaixo de 900px); campo sem valor não
+aparece. Galeria com miniaturas clicáveis. Títulos longos quebram
+(`overflow-wrap: anywhere`).
+
+## Acessibilidade (piso)
+
+Link "Pular para o mapa" (primeiro Tab); filtros em `role="group"` com rótulo e
+`aria-pressed` nos chips; formulário lateral é `role="dialog"` e fica
+`inert` quando fechado (fora do Tab); Esc fecha na ordem diálogo >
+formulário > modo marcar > gaveta; `/` foca a busca;
+`prefers-reduced-motion` zera animações e transições.
+
+## Arquivos e segurança
+
+- `mapa-imoveis/index.html`: só marcação e CSS. Lógica em `app.js`
+  (script clássico, carrega depois do Leaflet e antes do Alpine).
+- `mapa-imoveis/financiamento.html` + `financiamento.js`: mesma regra.
+- Sem `onclick` inline: ações via `data-action` + delegação (`ACTIONS`).
+- Todo dado de registro que entra em `innerHTML` passa por `escapeHtml()`.
+  Backup importado é normalizado campo a campo (`normalizeProperty`,
+  `normalizeCondo`); id fora de `[A-Za-z0-9_-]` é descartado; foto só entra
+  como `data:image/(jpeg|png|webp|gif);base64`.
+- CDN com versão fixa e `integrity` (SRI). Cabeçalhos em `vercel.json`:
+  CSP, `nosniff`, `Referrer-Policy`, `X-Frame-Options SAMEORIGIN`,
+  `Permissions-Policy`. Domínio novo (tiles, API) precisa entrar na CSP.
+  `script-src` mantém `'unsafe-eval'` porque o build CDN do Alpine avalia as
+  expressões (`x-model`, `@input`); tirar exige trocar por `@alpinejs/csp`.
+- Mapa ↔ financiamento por `postMessage` só com `location.origin`.
