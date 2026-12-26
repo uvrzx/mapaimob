@@ -16,20 +16,21 @@ const MAP_ZOOM = 13;
 const DEFAULT_CITY = 'Florianópolis';
 const MAX_PHOTOS = 20;
 const NOMINATIM_URL = 'https://nominatim.openstreetmap.org';
-const STATUS_COLORS = { disponivel: '#4ade80', reservado: '#facc15', vendido: '#ff6b6b', alugado: '#3ea6ff' };
-const STATUS_TEXT_COLORS = { disponivel: '#86efac', reservado: '#fde68a', vendido: '#fca5a5', alugado: '#7dd3fc' };
-const STATUS_TEXT_COLORS_MAP = { disponivel: '#166534', reservado: '#854d0e', vendido: '#b91c1c', alugado: '#075985' }; // popup do mapa (fundo claro)
+// cores de status da marca (design.md): vendido fica neutro para não competir com o laranja de destaque
+const STATUS_COLORS = { disponivel: '#3E9A62', reservado: '#E2A33A', vendido: '#8A8276', alugado: '#4C7FAF' };
+const STATUS_TEXT_COLORS = { disponivel: '#86D6A3', reservado: '#F2C879', vendido: '#C9C1B5', alugado: '#9CC2E6' }; // texto sobre fundo escuro
+const STATUS_TEXT_COLORS_MAP = { disponivel: '#1F6B3F', reservado: '#7A4E06', vendido: '#5A544A', alugado: '#2D5A85' }; // texto sobre fundo claro (mapa, cards)
 const ICONS = {
   bed: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6M3 18v2M21 18v2M3 12V8a2 2 0 0 1 2-2h4M3 12h18"/></svg>',
   bath: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16a1 1 0 0 1 1 1v2a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5v-2a1 1 0 0 1 1-1z"/><path d="M7 12V6a2 2 0 0 1 2-2c1 0 1.5.5 2 1M4 20v1M18 20v1"/></svg>',
   area: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h6M3 3v6M21 3h-6M21 3v6M3 21h6M3 21v-6M21 21h-6M21 21v-6"/></svg>',
   car: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17h14M5 17a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM19 17a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM5 17l1.5-5h11L19 17M6.5 12l1-3h9l1 3"/></svg>',
-  house: '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1v-9z"/></svg>',
-  building: '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h16v18H4V3zm3 3v2h2V6H7zm4 0v2h2V6h-2zm4 0v2h2V6h-2zM7 10v2h2v-2H7zm4 0v2h2v-2h-2zm4 0v2h2v-2h-2zM7 14v2h2v-2H7zm4 0v2h2v-2h-2zm4 0v2h2v-2h-2zM10 18v3h4v-3h-4z"/></svg>',
-  store: '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18l1 5H2l1-5zM4 10v10h6v-6h4v6h6V10H4z"/></svg>',
-  sobrado: '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V11l8-7 8 7v10h-4v-4h-2v4h-4v-4h-2v4H4zm4-8h2v-2H8v2zm6 0h2v-2h-2v2z"/></svg>',
-  cobertura: '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v2H3V6zm2 4h4v2H5v-2zm6 0h4v2h-4v-2zm6 0h2v2h-2v-2zM5 14h4v2H5v-2zm6 0h4v2h-4v-2zm6 0h2v2h-2v-2zM4 20h16v2H4v-2zM6 20v-4h2v4H6zm10 0v-4h2v4h-2z"/></svg>',
-  plot: '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v2H3V5zm0 12h18v2H3v-2zM3 5v14h2V5H3zm16 0v14h2V5h-2zM10 9c0-1.5 1-3 2-3s2 1.5 2 3-1 3-2 3-2-1.5-2-3zm1 5h2v5h-2v-5z"/></svg>'
+  house: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 10.5 12 3.5l8.5 7"/><path d="M5.5 9v11.5h13V9"/><path d="M10 20.5v-5.5h4v5.5"/></svg>',
+  building: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20.5V3.5h10v17"/><path d="M15 9h4v11.5"/><path d="M3.5 20.5h17"/><path d="M8.5 7.5h3M8.5 11h3M8.5 14.5h3"/></svg>',
+  store: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5 5.5 4h13L20 9.5"/><path d="M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0"/><path d="M5.5 12.5v8h13v-8"/><path d="M10 20.5V16h4v4.5"/></svg>',
+  sobrado: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 10 12 3.5 20.5 10"/><path d="M5.5 8.5v12h13v-12"/><path d="M5.5 14.5h13"/><path d="M8.5 11.5h2M13.5 11.5h2"/><path d="M10.5 20.5v-3.5h3v3.5"/></svg>',
+  cobertura: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 20.5V8.5h12v12"/><path d="M4 8.5h16"/><path d="M8.5 8.5v-4h7v4"/><path d="M9 12h2M13 12h2M9 15.5h2M13 15.5h2"/><path d="M3.5 20.5h17"/></svg>',
+  plot: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 19.5h17"/><path d="M5 19.5v-6M19 19.5v-6M5 15.5h14"/><path d="M12 15.5v-11"/><path d="M12 4.5h5.5l-1.5 2 1.5 2H12"/></svg>'
 };
 const STATUS_LABELS = { disponivel: 'Disponível', reservado: 'Reservado', vendido: 'Vendido', alugado: 'Alugado' };
 const STATUS_PLURAL_LABELS = { disponivel: 'Disponíveis', reservado: 'Reservados', vendido: 'Vendidos', alugado: 'Alugados' };
@@ -54,14 +55,14 @@ const CONDO_AMENITIES = Object.keys(AMENITY_LABELS);
 
 /* categorias de POI (amenidades reais no mapa, via Overpass/OSM) */
 const AMENITY_POI_CATEGORIES = [
-  { key: 'mercados', label: 'Mercados', color: '#4ade80', osmKey: 'shop', osmValue: 'supermarket' },
-  { key: 'padarias', label: 'Padarias', color: '#facc15', osmKey: 'shop', osmValue: 'bakery' },
-  { key: 'escolas', label: 'Escolas', color: '#4b5fee', osmKey: 'amenity', osmValue: 'school' },
-  { key: 'academias', label: 'Academias', color: '#f97316', osmKey: 'leisure', osmValue: 'fitness_centre' },
-  { key: 'hospitais', label: 'Hospitais', color: '#ef4444', osmKey: 'amenity', osmValue: 'hospital' },
-  { key: 'farmacias', label: 'Farmácias', color: '#22c55e', osmKey: 'amenity', osmValue: 'pharmacy' },
-  { key: 'restaurantes', label: 'Restaurantes', color: '#a855f7', osmKey: 'amenity', osmValue: 'restaurant' },
-  { key: 'parques', label: 'Parques', color: '#14b8a6', osmKey: 'leisure', osmValue: 'park' }
+  { key: 'mercados', label: 'Mercados', color: '#E2A33A', osmKey: 'shop', osmValue: 'supermarket' },
+  { key: 'padarias', label: 'Padarias', color: '#C9844A', osmKey: 'shop', osmValue: 'bakery' },
+  { key: 'escolas', label: 'Escolas', color: '#4C7FAF', osmKey: 'amenity', osmValue: 'school' },
+  { key: 'academias', label: 'Academias', color: '#D45A2A', osmKey: 'leisure', osmValue: 'fitness_centre' },
+  { key: 'hospitais', label: 'Hospitais', color: '#B5413A', osmKey: 'amenity', osmValue: 'hospital' },
+  { key: 'farmacias', label: 'Farmácias', color: '#3E9A62', osmKey: 'amenity', osmValue: 'pharmacy' },
+  { key: 'restaurantes', label: 'Restaurantes', color: '#9B6FA8', osmKey: 'amenity', osmValue: 'restaurant' },
+  { key: 'parques', label: 'Parques', color: '#5E9C8F', osmKey: 'leisure', osmValue: 'park' }
 ];
 const POI_ENDPOINT = 'https://overpass-api.de/api/interpreter';
 const POI_MIN_ZOOM = 14;
@@ -173,8 +174,8 @@ function photoUrls(record) {
 }
 
 function statusPillStyle(status, textPalette) {
-  const bg = STATUS_COLORS[status] || '#8b9bab';
-  const fg = textPalette[status] || '#5a6270';
+  const bg = STATUS_COLORS[status] || '#8A8276';
+  const fg = textPalette[status] || '#5A544A';
   return `background:${bg}22;color:${fg};`;
 }
 
@@ -637,8 +638,11 @@ function savePrefs(patch) {
 }
 
 /* === SECTION: MAP === */
-// folga para o popup não abrir por baixo da HUD (topo) nem do botão de camadas (direita)
-const POPUP_OPTIONS = { autoPanPaddingTopLeft: [16, 72], autoPanPaddingBottomRight: [64, 16] };
+// folga para o popup não abrir por baixo do botão de camadas (canto superior direito) nem do zoom (inferior direito)
+const POPUP_OPTIONS = { autoPanPaddingTopLeft: [16, 56], autoPanPaddingBottomRight: [64, 16] };
+const OSM_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+const BASE_LAYER_NAMES = { vetorial: 'Mapa Bailiot', osm: 'OpenStreetMap' };
+const VECTOR_LOAD_TIMEOUT_MS = 8000;
 let map, markersLayer, condoMarkersLayer;
 const markersById = {};
 const condoMarkersById = {};
@@ -651,20 +655,48 @@ function initialMapView() {
   return [MAP_CENTER, MAP_ZOOM];
 }
 
-function initMap() {
-  const [center, zoom] = initialMapView();
-  map = L.map('map', { zoomControl: false }).setView(center, zoom);
-  // popup nunca mais alto que o mapa (celular baixo: botões ficavam fora da tela); sobra rola por dentro
-  map.on('popupopen', (e) => {
-    const maxHeight = Math.max(160, map.getSize().y - 110);
-    if (e.popup.options.maxHeight !== maxHeight) { e.popup.options.maxHeight = maxHeight; e.popup.update(); }
-  });
-  L.control.zoom({ position: 'bottomright', zoomInTitle: 'Aproximar', zoomOutTitle: 'Afastar' }).addTo(map);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+function supportsWebGl() {
+  try {
+    const canvas = document.createElement('canvas');
+    return !!(canvas.getContext('webgl2') || canvas.getContext('webgl'));
+  } catch { return false; }
+}
+
+// mapa vetorial no estilo da marca (mapa-estilo.js + MapLibre); null se o navegador não der conta
+function createVectorBase() {
+  if (typeof MAP_STYLE === 'undefined' || !window.maplibregl || typeof L.maplibreGL !== 'function' || !supportsWebGl()) return null;
+  try {
+    return L.maplibreGL({ style: MAP_STYLE });
+  } catch (err) {
+    console.warn('[mapa] vetorial indisponível, usando OpenStreetMap', err);
+    return null;
+  }
+}
+
+// se nenhum tile vetorial chegar (servidor fora, rede bloqueada, GPU recusada), troca pelo OSM raster
+function watchVectorBase(vectorLayer, onFail) {
+  const gl = vectorLayer.getMaplibreMap && vectorLayer.getMaplibreMap();
+  if (!gl) { onFail('sem contexto do MapLibre'); return; }
+  let tileSeen = false;
+  let failed = false;
+  let timer = null;
+  const fail = (reason) => {
+    if (tileSeen || failed) return;
+    failed = true;
+    clearTimeout(timer);
+    onFail(reason);
+  };
+  timer = setTimeout(() => fail('tempo esgotado'), VECTOR_LOAD_TIMEOUT_MS);
+  gl.on('sourcedata', (e) => { if (e.tile && !tileSeen) { tileSeen = true; clearTimeout(timer); } });
+  gl.on('error', (e) => fail(e && e.error ? e.error.message : 'erro'));
+}
+
+function initBaseLayers() {
+  const rasterLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: OSM_ATTRIBUTION,
     maxZoom: 19,
     className: 'osm-tiles'
-  }).addTo(map);
+  });
   const satelliteLayer = L.tileLayer.wms('https://geofloripa.pmf.sc.gov.br/geoserver/Geoportal/ows', {
     layers: '201601MUN',
     format: 'image/png',
@@ -673,7 +705,40 @@ function initMap() {
     attribution: 'Ortomosaico 2016 &copy; IPUF/PMF Florianópolis',
     maxZoom: 19
   });
-  L.control.layers(null, { 'Satélite (2016)': satelliteLayer }).addTo(map);
+  const vectorLayer = createVectorBase();
+  const bases = vectorLayer
+    ? { [BASE_LAYER_NAMES.vetorial]: vectorLayer, [BASE_LAYER_NAMES.osm]: rasterLayer }
+    : { [BASE_LAYER_NAMES.osm]: rasterLayer };
+  const control = L.control.layers(bases, { 'Satélite (2016)': satelliteLayer }).addTo(map);
+  const startOnVector = vectorLayer && prefs.baseLayer !== 'osm';
+  const fallBack = (reason) => {
+    console.warn(`[mapa] vetorial falhou (${reason}); usando OpenStreetMap`);
+    control.removeLayer(vectorLayer);
+    if (map.hasLayer(vectorLayer)) { map.removeLayer(vectorLayer); rasterLayer.addTo(map); }
+  };
+  if (startOnVector) {
+    vectorLayer.addTo(map);
+    watchVectorBase(vectorLayer, fallBack);
+  } else {
+    rasterLayer.addTo(map);
+  }
+  map.on('baselayerchange', (e) => {
+    savePrefs({ baseLayer: e.layer === rasterLayer ? 'osm' : 'vetorial' });
+    if (e.layer === vectorLayer) watchVectorBase(vectorLayer, fallBack);
+  });
+}
+
+function initMap() {
+  const [center, zoom] = initialMapView();
+  // camada vetorial não é GridLayer e não informa zoom máximo ao Leaflet: limite explícito
+  map = L.map('map', { zoomControl: false, minZoom: 3, maxZoom: 19 }).setView(center, zoom);
+  // popup nunca mais alto que o mapa (celular baixo: botões ficavam fora da tela); sobra rola por dentro
+  map.on('popupopen', (e) => {
+    const maxHeight = Math.max(160, map.getSize().y - 110);
+    if (e.popup.options.maxHeight !== maxHeight) { e.popup.options.maxHeight = maxHeight; e.popup.update(); }
+  });
+  L.control.zoom({ position: 'bottomright', zoomInTitle: 'Aproximar', zoomOutTitle: 'Afastar' }).addTo(map);
+  initBaseLayers();
   markersLayer = L.layerGroup().addTo(map);
   condoMarkersLayer = L.layerGroup();
   map.on('moveend', debounce(() => {
@@ -746,9 +811,9 @@ function syncPoiLayers() {
 function setPoiStatus(status) {
   const el = $('amenityStatus');
   const messages = {
-    zoom: 'Aproxime o mapa para ver as amenidades.',
-    loading: 'Buscando amenidades na área...',
-    error: 'Não foi possível carregar as amenidades. Mova o mapa para tentar de novo.'
+    zoom: 'Aproxime o mapa para ver os pontos de interesse.',
+    loading: 'Buscando pontos de interesse na área...',
+    error: 'Não foi possível carregar os pontos de interesse. Mova o mapa para tentar de novo.'
   };
   el.textContent = messages[status] || '';
   el.hidden = !messages[status];
@@ -1297,16 +1362,76 @@ function renderRecentTable() {
     </section>`;
 }
 
+/* cards de resumo (KPIs): faixa sob o mapa e topo do painel */
+const KPI_ICON_PATHS = {
+  all: '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/>',
+  disponivel: '<circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.2 2.4 2.4 4.6-4.8"/>',
+  reservado: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  vendido: '<path d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3a1.4 1.4 0 0 1 0 2l-6.2 6.2a1.4 1.4 0 0 1-2 0z"/><circle cx="8" cy="8" r="1.5"/>',
+  alugado: '<circle cx="8" cy="15.5" r="4"/><path d="m11 12.5 8.5-8.5M16.5 7l2.5 2.5M14 9.5l2 2"/>'
+};
+// ilustração de traço fino no canto do card: disco areia, sol na cor do status e o desenho do assunto
+const KPI_ART_PATHS = {
+  all: '<path d="M70 36l16-6 16 6 16-6v42l-16 6-16-6-16 6z"/><path d="M86 30v42M102 36v42"/>',
+  disponivel: '<path d="M78 76V52l20-16 20 16v24z"/><path d="M92 76V62h12v14"/>',
+  reservado: '<path d="M84 78V38h26v40"/><path d="M90 46h4M100 46h4M90 54h4M100 54h4M90 62h4M100 62h4M95 78v-8h4v8"/>',
+  vendido: '<path d="M76 78V54l18-14 18 14v24z"/><path d="M89 78V65h10v13M120 78V56M113 56h15v10h-15z"/>',
+  alugado: '<circle cx="90" cy="62" r="10"/><path d="m97 55 22-22M113 39l6 6M107 45l5 5"/>'
+};
+
+function kpiArtSvg(kind, color) {
+  return `<svg viewBox="0 0 140 96" preserveAspectRatio="xMaxYMid slice" aria-hidden="true" focusable="false">
+      <circle cx="112" cy="72" r="52" fill="#E6D7C3"/>
+      <circle cx="112" cy="72" r="62" fill="none" stroke="#D45A2A" stroke-opacity=".5"/>
+      <circle cx="128" cy="26" r="9" fill="${color}"/>
+      <g fill="none" stroke="#0D1B2A" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${KPI_ART_PATHS[kind]}</g>
+    </svg>`;
+}
+
+function kpiCardHtml(k, { action, title, extraClass = '', pressed = null }) {
+  const kind = k.status || 'all';
+  const iconColor = k.status ? STATUS_TEXT_COLORS_MAP[k.status] : '#9C3E17';
+  const sunColor = k.status ? STATUS_COLORS[k.status] : '#D45A2A';
+  const pressedAttr = pressed === null ? '' : ` aria-pressed="${pressed}"`;
+  return `<button type="button" class="kpi-card surface-light${extraClass}${pressed ? ' active' : ''}" data-action="${action}" data-status="${escapeHtml(k.status)}" title="${escapeHtml(title)}"${pressedAttr}>
+      <span class="kpi-icon" style="color:${iconColor};"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${KPI_ICON_PATHS[kind]}</svg></span>
+      <span class="kpi-value">${Number(k.value).toLocaleString('pt-BR')}</span>
+      <span class="kpi-label">${escapeHtml(k.label)}</span>
+      <span class="kpi-art">${kpiArtSvg(kind, sunColor)}</span>
+    </button>`;
+}
+
+// faixa sob o mapa: 1º card = o que o mapa mostra agora; os de status contam dentro dos outros filtros,
+// então o número do card é o que aparece no mapa ao clicar nele
+function renderMapKpis(filteredCount) {
+  const wrap = $('mapKpis');
+  if (!wrap) return;
+  const sameButStatus = { ...lastFilters, status: [] };
+  const pool = appState.properties.filter((p) => matchesFilters(p, appState.condosById, sameButStatus));
+  const active = lastFilters.status.length === 1 ? lastFilters.status[0] : '';
+  const kpis = [{ status: '', label: 'Imóveis no mapa', value: filteredCount }]
+    .concat(STATUS_OPTIONS.map((s) => ({ status: s, label: STATUS_PLURAL_LABELS[s], value: pool.filter((p) => p.status === s).length })));
+  // re-render troca os botões: guarda qual card tinha o foco do teclado e devolve depois
+  const focused = wrap.contains(document.activeElement) ? document.activeElement.dataset.status : null;
+  wrap.innerHTML = kpis.map((k) => {
+    const pressed = k.status ? active === k.status : lastFilters.status.length === 0;
+    const title = k.status
+      ? (pressed ? 'Mostrar todos os status' : `Mostrar só ${STATUS_PLURAL_LABELS[k.status].toLowerCase()} no mapa`)
+      : 'Mostrar todos os status';
+    return kpiCardHtml(k, { action: 'map-kpi', title, pressed });
+  }).join('');
+  if (focused != null) {
+    const again = [...wrap.querySelectorAll('[data-status]')].find((el) => el.dataset.status === focused);
+    if (again) again.focus();
+  }
+}
+
 function renderDashboard() {
   const props = appState.properties;
   const countByStatus = (s) => props.filter((p) => p.status === s).length;
   const kpis = [{ status: '', label: 'Total de imóveis', value: props.length }]
     .concat(STATUS_OPTIONS.map((s) => ({ status: s, label: STATUS_PLURAL_LABELS[s], value: countByStatus(s) })));
-  $('dashKpis').innerHTML = kpis.map((k) => `
-    <button type="button" class="dash-kpi" data-action="kpi" data-status="${escapeHtml(k.status)}" title="Ver no mapa">
-      <strong>${k.value}</strong>
-      <span>${k.status ? `<i class="dot" style="background:${STATUS_COLORS[k.status]};"></i>` : ''}${escapeHtml(k.label)}</span>
-    </button>`).join('');
+  $('dashKpis').innerHTML = kpis.map((k) => kpiCardHtml(k, { action: 'kpi', title: 'Ver no mapa', extraClass: ' dash-kpi' })).join('');
   const empty = props.length === 0;
   $('dashEmpty').hidden = !empty;
   $('dashGrid').hidden = empty;
@@ -1319,15 +1444,15 @@ function renderDashboard() {
 
 /* === SECTION: MARKERS & POPUP === */
 function buildMarkerIcon(status, unitType) {
-  const color = STATUS_COLORS[status] || '#8b9bab';
+  const color = STATUS_COLORS[status] || '#8A8276';
   const typeIcon = TYPE_ICONS[unitType] || ICONS.house;
-  const svg = `<svg width="30" height="40" viewBox="0 0 30 40" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <path d="M15 0C6.7 0 0 6.7 0 15c0 11 15 25 15 25s15-14 15-25C30 6.7 23.3 0 15 0z" fill="${color}"/>
-      <circle cx="15" cy="15" r="10" fill="#04121f" fill-opacity=".25"/>
-      <circle cx="15" cy="15" r="9" fill="#0f1720"/>
-      <g transform="translate(7,7)" fill="${color}">${typeIcon}</g>
+  // gota na cor do status, contorno creme (destaca sobre o mapa bege) e miolo azul-noite com o ícone outline do tipo
+  const svg = `<svg width="32" height="42" viewBox="0 0 32 42" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M16 1C7.7 1 1 7.7 1 16c0 11 15 25 15 25s15-14 15-25C31 7.7 24.3 1 16 1z" fill="${color}" stroke="#F5F2EB" stroke-width="1.5"/>
+      <circle cx="16" cy="16" r="10" fill="#0D1B2A"/>
+      <g transform="translate(8,8)" color="${color}">${typeIcon}</g>
     </svg>`;
-  return L.divIcon({ className: 'property-pin', html: svg, iconSize: [30, 40], iconAnchor: [15, 40], popupAnchor: [0, -36], tooltipAnchor: [0, -34] });
+  return L.divIcon({ className: 'property-pin', html: svg, iconSize: [32, 42], iconAnchor: [16, 41], popupAnchor: [0, -37], tooltipAnchor: [0, -35] });
 }
 
 function buildPopupHtml(property) {
@@ -2158,9 +2283,11 @@ function applyFilters(rawFilters) {
     if (shouldShow && !isShown) marker.addTo(markersLayer);
     if (!shouldShow && isShown) markersLayer.removeLayer(marker);
   });
-  $('resultCount').textContent = filtered.length === 1 ? '1 imóvel encontrado' : `${filtered.length} imóveis encontrados`;
+  const count = filtered.length.toLocaleString('pt-BR');
+  $('resultCount').textContent = filtered.length === 1 ? '1 imóvel encontrado' : `${count} imóveis encontrados`;
   if (appState.mapMode === 'condominio') renderCondoMarkers();
   renderList(filtered);
+  renderMapKpis(filtered.length);
 }
 
 /* === SECTION: LIST === */
@@ -2391,6 +2518,13 @@ const ACTIONS = {
     setFilters(el.dataset.status ? { status: [el.dataset.status] } : {});
     navigate('#/mapa');
     setListHidden(false);
+  },
+  // card de status sob o mapa: liga/desliga filtro só daquele status e mantém os demais filtros
+  'map-kpi': (el) => {
+    const s = el.dataset.status;
+    const isOnlyThis = filterState.status.length === 1 && filterState.status[0] === s;
+    filterState = { ...filterState, status: !s || isOnlyThis ? [] : [s] };
+    commitFilters();
   },
   'reset-filters': () => setFilters({}),
   'start-add': () => startAddMode()
