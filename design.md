@@ -1,301 +1,313 @@
-# Design System — Mapa de Imóveis
+# Design System — Mapa de Imóveis (Bailiot MDI)
 
 Fonte única de verdade pro design system do app `mapa-imoveis`. Valores
-copiados direto do `:root` e das regras de botão de
-`mapa-imoveis/index.html` (Bailiot MDI: tema midnight azul + vermelho, mapa claro).
-Qualquer outro arquivo do app (`financiamento.html` incluso) deve usar
-esses mesmos valores — nunca aproximar.
+copiados do `:root` e dos contextos de `mapa-imoveis/index.html`, que seguem
+o brand kit Bailiot MDI. `financiamento.html` usa os mesmos valores do
+contexto escuro; nunca aproximar.
 
-## Fonte
+## Marca
 
-Unbounded em **todo** o app (UI, títulos, filtros, botões, campos, números), via Google Fonts (Inter e Geist fora):
+Brand kit Bailiot MDI: azul-noite como base, laranja brasa como único acento,
+areia e creme como superfícies claras, traço fino (ícones outline, arcos,
+linhas). Ilustração-assinatura: a ponte Hercílio Luz com sol laranja, círculo
+azul-ardósia e arcos finos (`.hero-art`, SVG inline no hero do mapa).
+
+Logo: "B" geométrico em traço laranja (`.brand-mark`, SVG) + "BAILIOT MDI" em
+Montserrat 800. Favicon: quadrado laranja arredondado com o B em creme.
+`theme-color` = `#0D1B2A`.
+
+## Fontes
+
+Montserrat nos títulos e números de destaque, Inter no texto e na interface:
 
 ```html
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@400..700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300..700&family=Montserrat:wght@500..800&display=swap" rel="stylesheet">
 ```
-
-Unbounded é fonte variável: o `<link>` pede a faixa `400..700` (um arquivo
-só), então todo peso do CSS é real, sem negrito sintético. Antes o link
-carregava 400/500/600 e os 23 usos de 700 eram engrossados pelo navegador.
-
-Pesos em uso: 400 (texto corrido), 500 (títulos de seção e números grandes),
-600 (labels, botões secundários), 700 (botões primários, destaques). Nada
-fora de 400 a 700.
-
-`--sans: 'Unbounded', system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;` e `--display: var(--sans);`
-
-## Cores (`:root`)
 
 ```css
-color-scheme: dark;
---navy: #0C1527;
---bg: #060D1C; --panel: #0E1830; --panel-2: #1B2A4A; --line: #26324D;
---text: #F4F0E9; --muted: #A3AEC4;
---accent: #B9302A; --on-accent: #FFF8F6; --accent-text: #F59A92; --accent-tint: rgba(185,48,42,.18);
---ok-bg: #0e3a2a; --ok-fg: #15803d; --ok-text: #86efac; --ok-line: #1f6b4a;
---warn-bg: #3d1521; --warn-fg: #b91c1c; --warn-text: #fca5a5; --warn-line: #7a2a3a;
---mid-fg: #b45309;
+--display: 'Montserrat', system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+--sans: 'Inter', system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 ```
 
-Referência visual: estética arquitetônica escura (títulos largos em caixa alta, seções em blocos arredondados separados por espaço). **Azul midnight é a cor principal; vermelho (`--accent`) é o único acento**, no app inteiro. Fundo da página: `--bg` com dois brilhos radiais discretos nos cantos inferiores (vermelho à esquerda, azul à direita) em `.shell`.
+- **Montserrat** (`--display`): título do hero (800), marca (800), números de
+  KPI (800), preços de popup/lista/detalhe (700), títulos de seção em caixa
+  alta espaçada (700, tracking .16–.22em: "FILTROS", "BALANÇO DE VENDAS").
+- **Inter** (`--sans`): todo o resto. Corpo 14px; labels 12.5–13px; legendas 11–12px.
+- Eyebrow do hero: Inter 600, 11px, caixa alta, tracking .32em, com fio
+  laranja de 32×2px embaixo.
 
-**Preenchimento vermelho usa `--on-accent` (branco quente `#FFF8F6`, 5.7:1).**
-`--accent-text` (vermelho claro) é a versão pra texto/ícone/traço sobre escuro.
+## Cores
 
-**Mapa em tema claro (única exceção):** `#mapWrap` redefine os tokens
-(`--bg #F1EDE6; --panel #FBF9F5; --panel-2 #ECE5D8; --line #E0D8CA; --text
-#0C1527; --muted #55607A; --accent #0C1527; --on-accent #F4F0E9;
---accent-text #A3231C`) e tudo dentro (HUD, legenda, controles Leaflet,
-popups, tooltip) herda. Tiles OSM sem filtro. Popup usa
-`STATUS_TEXT_COLORS_MAP` (texto escuro nas pílulas). Popup/legenda seguem claros, mas todos os **botões do mapa** (HUD, zoom, camadas, "Amenidades", ações do popup) são midnight/vermelho: re-declaram os tokens escuros no próprio elemento, sem branco.
-
-HUD (`#mapHud`): bloco escuro de 18px (sem borda); seletor
-Unidade/Condomínio sem trilho (ativo = navy, inativo = `--muted`), "Filtrar"
-em contorno. <600px alinha à esquerda pra não colidir com o controle de
-camadas.
-
-**Tema escuro (app todo, exceto o mapa):** midnight com texto bege-claro, pra reduzir luminosidade. Tipografia: **Unbounded em tudo** (`--sans` = `--display`); fonte larga, por isso o corpo é 10 a 13px e títulos em caixa alta com tracking .08em, peso máx. 600. Botões, inputs e selects herdam (`font-family: inherit`) e o `.leaflet-container` também.
-
-Semânticas de status: `--ok-fg`/`--warn-fg`/`--mid-fg` são **fills sólidos**
-(badge, botão ativo, barra) com texto branco; `--ok-text`/`--warn-text` são
-as versões claras pra **texto** sobre `--ok-bg`/`--warn-bg`. As paletas de
-`STATUS_COLORS`/`STATUS_TEXT_COLORS` (texto claro nas pílulas) e de
-categoria de POI (JS) são semânticas próprias, fora dos tokens.
-
-Contraste WCAG AA (≥ 4.5:1) medido: texto/panel 16.1, texto/panel-2 14.6, muted/panel 8.2, muted/panel-2 7.4, on-accent/vermelho 5.7, accent-text/panel 7.3; mapa: texto/panel 17.3, muted/panel-2 5.4, accent-text/panel 7.1, accent-text/panel-2 6.0, ok-text/ok-bg 9.0.
-
-## Radius / Shadow
+### Primitivos (`:root`)
 
 ```css
---radius: 16px;
---shadow-soft: 0 12px 32px rgba(0,0,0,.45); /* no mapa: 0 1px 2px + 0 6px 20px navy a .06/.10 */
+--ink: #0D1B2A;        /* Primária */
+--ink-deep: #091522;   /* fundo da página */
+--ink-raised: #13263A; /* superfície elevada no escuro */
+--ink-line: #263B51;   /* divisória no escuro */
+--ink-control: #3B536B;/* contorno de controle no escuro */
+--slate: #25425B;      /* Secundária (água do mapa, círculo do hero) */
+--ember: #D45A2A;      /* Destaque: só decoração e traço (ver contraste) */
+--ember-deep: #C24E20; /* preenchimento laranja com texto branco */
+--ember-press: #A9421A;/* hover/pressionado */
+--sand: #E6D7C3;       /* Base */
+--cream: #F5F2EB;      /* Superfície */
+--paper: #FBF8F2;      /* popup, cartão claro */
+--stone: #8A8276;      /* Neutra (nunca texto pequeno: 3.4:1 no creme) */
+--land: #EFE6D6;       /* terra do mapa, fundo do hero */
 ```
 
-## Números
-
-Valores do financiamento seguem a fonte do app (Unbounded), não monoespaçada.
-
-## Monoespaçada (legado, sem uso)
+### Semânticos: contexto escuro (padrão: header, filtros, cartão do mapa, painel, detalhe, formulário)
 
 ```css
---mono: ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
+--bg: var(--ink-deep); --panel: var(--ink); --panel-2: var(--ink-raised);
+--line: var(--ink-line); --control-line: var(--ink-control);
+--text: var(--cream); --muted: #B5AD9F;
+--accent: var(--ember-deep); --accent-hover: var(--ember-press); --on-accent: #FFFFFF;
+--accent-text: #EC8556; --accent-tint: rgba(212,90,42,.16); --hover-tint: rgba(245,242,235,.06);
+--ok-bg: #12352A; --ok-fg: #2B7A4B; --ok-text: #8FD9AE; --mid-fg: #96600A;
+--warn-bg: #3B1A1A; --warn-fg: #B3261E; --warn-text: #F4A8A0;
 ```
 
-## Regra de skin de botão
-
-**Primário**: ação principal (salvar, ver detalhes, apresentar, simular):
+### Contexto claro (`#mapWrap`, `.surface-light`: mapa, popups, hero, cards de KPI)
 
 ```css
-background: var(--accent);
-color: var(--on-accent);
-border: 0;
-font-weight: 700;
-cursor: pointer;
+--bg: var(--cream); --panel: var(--paper); --panel-2: var(--sand);
+--line: #DDD0BC; --control-line: #C9B79D;
+--text: var(--ink); --muted: #5F584E; --accent-text: #9C3E17;
 ```
 
-**CTA adicionar**: `#btnAddProperty` segue o primário (vermelho sólido, raio 12px). `.active` (modo "marcar no mapa") usa `var(--ok-fg)` + branco.
+### Ilhas escuras sobre o mapa
 
-**Ghost**: ação secundária (cancelar, ocultar, excluir):
+Legenda de pontos de interesse, zoom, aviso do modo marcar, tooltip de preço
+e setas da galeria re-declaram os tokens escuros no próprio elemento: ficam
+azul-noite sobre o mapa bege, como no mockup. O botão de camadas é a exceção
+clara (quadrado creme com ícone azul-noite).
+
+### Contraste (WCAG AA ≥ 4.5:1, medido)
+
+| Par | Razão |
+| --- | --- |
+| `--text` creme sobre `--panel` ink | 15.6 |
+| creme sobre `--panel-2` | 13.8 |
+| `--muted` sobre ink / sobre `--panel-2` | 7.8 / 6.9 |
+| branco sobre `--ember-deep` (botão, chip ativo) | 4.77 |
+| `--accent-text` #EC8556 sobre ink | 6.7 |
+| ink sobre creme / sobre terra | 15.6 / 14.1 |
+| `--muted` #5F584E sobre areia / papel | 5.0 / 6.6 |
+| `--accent-text` #9C3E17 sobre areia | 4.8 |
+| branco sobre `--ok-fg` / `--warn-fg` / `--mid-fg` | 5.3 / 6.5 / 5.3 |
+
+Branco sobre `--ember` #D45A2A dá 3.97 (reprova em texto pequeno): por isso
+todo preenchimento com texto usa `--ember-deep`, e `--ember` fica pra traço,
+sol, fio e ícone.
+
+### Status e pontos de interesse (JS, fora dos tokens)
+
+Status (`STATUS_COLORS` / texto no escuro / texto no claro):
+
+| Status | Preenchimento | Texto no escuro | Texto no claro |
+| --- | --- | --- | --- |
+| disponível | `#3E9A62` | `#86D6A3` | `#1F6B3F` |
+| reservado | `#E2A33A` | `#F2C879` | `#7A4E06` |
+| vendido | `#8A8276` | `#C9C1B5` | `#5A544A` |
+| alugado | `#4C7FAF` | `#9CC2E6` | `#2D5A85` |
+
+Vendido é neutro (pedra) de propósito: imóvel já negociado recua e não
+compete com o laranja de destaque.
+
+Pontos de interesse (`AMENITY_POI_CATEGORIES`): mercados `#E2A33A`, padarias
+`#C9844A`, escolas `#4C7FAF`, academias `#D45A2A`, hospitais `#B5413A`,
+farmácias `#3E9A62`, restaurantes `#9B6FA8`, parques `#5E9C8F`.
+
+## Mapa base vetorial
+
+`mapa-estilo.js` define `MAP_STYLE` (estilo MapLibre, esquema OpenMapTiles,
+tiles da OpenFreeMap). Terra `#EFE6D6`, água `#25425B`, parques sálvia,
+prédios areia a partir do zoom 13, vias locais creme com contorno, vias
+principais em laranja (terciária `#F3D8BC` → tronco `#D45A2A`), rótulos
+Noto Sans em azul-noite com halo creme, cidades em caixa alta espaçada.
+
+Renderização: MapLibre GL JS 5.24.2 dentro do Leaflet via
+`@maplibre/maplibre-gl-leaflet` 0.1.4 (os dois com SRI). Leaflet continua
+dono de pinos, popups, POIs e controles.
+
+Fallback: sem WebGL, sem MapLibre carregado, ou se nenhum tile vetorial
+chegar em 8s (ou der erro antes), o app troca sozinho pro OSM raster
+(`.osm-tiles`, leve sépia pra combinar). O controle de camadas oferece
+"Mapa Bailiot" e "OpenStreetMap" como base e "Satélite (2016)" por cima; a
+escolha fica em `prefs.baseLayer`.
+
+## Ícones
+
+Outline, traço 1.75–1.8, pontas e junções arredondadas, `stroke="currentColor"`
+(`.ico` no CSS; tipos de imóvel em `ICONS` no JS). Cor vem de `color`, nunca de
+`fill`. Pino: gota na cor do status com contorno creme, miolo azul-noite e o
+ícone outline do tipo na cor do status.
+
+## Raio e sombra
 
 ```css
-background: transparent;
-color: var(--muted);
-border: 1px solid var(--line);
-font-weight: 600;
+--radius-sm: 8px; --radius: 12px; --radius-lg: 16px;
 ```
 
-`padding`, `border-radius` e `font-size` variam por contexto (botão de
-header é maior/mais arredondado que botão de popup) — só o par
-cor-de-fundo/cor-de-texto/peso é fixo.
+Cartões e painéis 16px; botões, campos e chips 9–12px; seletor segmentado com
+trilho de 12px e botão interno de 9px (padding 3px). Círculo só em badge,
+ponto e botão redondo. Sombras só sobre o mapa e em sobreposições (popup,
+gaveta, toast); no escuro a separação é tonal + borda `--line`.
 
-Seletores que já seguem essa regra hoje em `mapa-imoveis/index.html`:
+## Botões
 
-- `header button` / `header button.ghost`
-- `#propertyForm button` / `#propertyForm button.ghost`
-- `.property-popup-actions button` / `.property-popup-actions button.ghost`
-- `.dash-main button, .dash-side button` / `.dash-main button.ghost,
-  .dash-side button.ghost`
-- `#detailView > button, .detail-main button` / `#detailView > button.ghost,
-  .detail-main button.ghost`
+| Tipo | Uso | Visual |
+| --- | --- | --- |
+| Primário | Adicionar imóvel, Salvar, Ver detalhes, Apresentar | `--accent` + `--on-accent`, peso 600; hover `--accent-hover` |
+| Secundário (`.ghost`, `.tool-btn`) | Exportar, Importar, Filtrar, Mostrar lista, Cancelar | transparente + borda 1px `--control-line` + `--text`; hover `--hover-tint` |
+| Terciário (`.reset-link`, `.link-btn`) | Limpar filtros, Descartar | texto `--accent-text`, sem borda; hover `--accent-tint` |
 
-**Exceção conhecida**: `.content-head button` (botão "Ocultar/Mostrar
-lista") só existe na variante ghost — não tem par primário, porque não é
-uma ação "principal" de tela. Não é bug, é intencional.
+`#btnAddProperty.active` (modo marcar no mapa) usa `--ok-fg` + branco: sinaliza
+ação em andamento, não seleção. Botões do header têm 40px de altura; abaixo de
+1360px Exportar/Importar viram só ícone; abaixo de 600px o Adicionar também.
 
-Qualquer botão novo do app deve usar um desses padrões (ou a exceção
-ghost-only, se fizer sentido pro contexto) — nunca cor hardcoded.
+## Seleção (chips, abas, segmentos, tipos)
 
-## Estado ativo/toggle (chips, abas, segmented controls)
+Inativo: contorno `--control-line`, texto `--text` (segmento e aba: texto
+`--muted`, sem borda própria). Ativo: preenchimento `--accent` + branco, peso
+600. Vale pra `.chip`, `.seg-group button`, `.view-tab`, `.type-btn`.
+Tipos de imóvel: grade 3×2 de blocos com ícone outline em cima e rótulo
+embaixo.
 
-Controles de seleção (não são "botões de ação", são toggle) usam fundo
-sólido `var(--accent)` + `var(--on-accent)` quando ativos: `.chip.active`,
-`.seg-group button.active`, `.view-tab.active` (`.type-btn.active` também é vermelho sólido). Exceção:
-`header button.active` (usado só no botão "+ Adicionar imóvel" em modo
-de marcar no mapa) usa `var(--ok-fg)` (verde) em vez de `var(--accent)` —
-de propósito, sinaliza "ação em andamento", não seleção normal.
+## Layout da tela do mapa
 
-## Breakpoints e layout responsivo
+```
+header  [B BAILIOT MDI] [Mapa|Painel de vendas|Financiamento] [🔍 busca] [Exportar][Importar][+ Adicionar imóvel]
+hero    eyebrow · título · subtítulo                     ilustração da ponte (≥1100×760)
+corpo   [FILTROS (gaveta <900)] | [cartão do mapa: contagem · Unidade/Condomínio · Filtrar · Mostrar lista]
+                                  [mapa (+ lista à esquerda quando aberta)]
+                                  [5 cards: Imóveis no mapa · Disponíveis · Reservados · Vendidos · Alugados]
+```
 
-Um único breakpoint estrutural por faixa; sem `@media` por componente
-além destes (e do `@media (max-width: 1000px)` próprio de
-`financiamento.html`):
+- **Hero** só na tela do mapa e só em telas ≥1100px de largura e ≥760px de
+  altura. Com ele visível, `#mapView` rola: o hero sai de cena e filtros +
+  mapa ocupam a altura toda (`.map-layout` com `height: 100%`).
+- **Cartão do mapa**: barra superior escura com `#resultCount`, seletor
+  Unidade/Condomínio, "Filtrar" (ícone de controles; recolhe a lateral no
+  desktop e abre a gaveta abaixo de 900px) e "Mostrar lista". O mapa claro
+  fica inset 8px dentro do cartão.
+- **Cards de resumo** (`#mapKpis`): fundo creme, ícone outline na cor do
+  status, número em Montserrat 800, rótulo, ilustração de traço no canto
+  (disco areia, sol na cor do status). O 1º card mostra o que está no mapa;
+  os de status contam dentro dos demais filtros, então o número do card é o
+  que aparece ao clicar. Clique liga/desliga o filtro só daquele status
+  (`aria-pressed`, borda laranja quando ativo) e mantém os outros filtros.
+  Aparecem a partir de 900×700; ilustração some abaixo de 1200px.
+- Painel de vendas reaproveita o mesmo card (`.kpi-card.dash-kpi`); lá o
+  clique abre o mapa filtrado por aquele status, com a lista visível.
 
-- **≥ 1200px** — sidebar de filtros 320px + mapa; a lista de imóveis
-  (`#listPanel`, 320px) **começa oculta em todas as larguras** (JS no load;
-  "Mostrar lista" em `#btnToggleList`).
-- **900–1199px** — sidebar 280px, mesma regra da lista.
+## Breakpoints
 
-**Navegação:** o app abre na aba **Mapa**; ordem das abas: Mapa · Painel de
-vendas (antigo "Dashboard") · Financiamento.
-- **< 900px** — sidebar vira gaveta fixa à esquerda
-  (`min(320px, 88vw)`, `translateX`, z-index 1200) com backdrop clicável
-  (`#drawerBackdrop`), aberta por "Filtrar" no HUD do mapa; Esc e o "×"
-  do cabeçalho de filtros também fecham. A lista vira painel sobreposto
-  (z-index 1100) aberto por `#btnToggleList` e fecha ao escolher um item.
-  O mapa sempre ocupa a largura inteira da área de conteúdo.
-  `.dash-grid`/`.detail-grid` empilham em 1 coluna.
-- **< 600px** — header compacto: sem título, abas ocupam a linha toda,
-  Exportar/Importar/Adicionar viram ícones ao lado da busca. Header cabe
-  em 2 linhas de 360px a 1199px.
+- **≥ 1200px**: header em 1 linha (marca · abas · busca · ações).
+- **900–1199px**: header em 2 linhas (marca + abas + ações; busca embaixo),
+  lateral 272px.
+- **< 900px**: filtros viram gaveta (`min(320px, 88vw)`, backdrop, Esc e "×"
+  fecham); lista vira painel sobreposto; legenda de pontos de interesse
+  começa recolhida atrás do botão "Pontos de interesse".
+- **< 600px**: sem marca no header, abas ocupam a linha, busca mostra só
+  "Buscar", ações viram ícones; barra do mapa em 2 linhas (contagem + lista;
+  seletor + Filtrar).
 
-**Header** (grid, 4 zonas no desktop ≥ 1200px): marca · abas · busca
-centralizada (máx. 640px) · ações à direita (Exportar, Importar e, no
-extremo direito, o CTA "+ Adicionar imóvel"). Abaixo de 1200px vira 2
-linhas: marca + abas, depois busca + ações. Ações sempre alinhadas à
-direita; nada de itens soltos à esquerda com vazio no resto da barra.
-
-Regras fixas: sem scroll horizontal da página de 360px a 1920px; HUD
-(`#mapHud`) e legenda de amenidades ficam dentro de `#mapWrap`; abaixo
-de 900px a legenda começa recolhida atrás do chip "Amenidades".
+Sem rolagem horizontal da página de 320px a 1920px.
 
 ## Filtros
 
-`#filterPanel` mostra por padrão Negócio, Tipo de imóvel (grade de 3
-colunas), Status, Preço e Quartos mín. O restante (banheiros, vagas,
-suítes, área, mobiliado, pet, bairro, corretor, amenidades do condomínio)
-fica num `<details>` "Mais filtros", fechado por padrão, com badge no
-`<summary>` contando filtros avançados ativos
-(`advancedFiltersActiveCount`). Cabeçalho "Filtros / Limpar" é sticky no
-topo da sidebar. Botões dos grupos saem de `FILTER_GROUPS` em `app.js`
-(`renderFilterControls`); campos usam `data-filter-input="<chave>"`. Estado
-único em `filterState`; `setFilters()` serve KPIs e "Limpar".
+`#filterPanel` mostra Negócio, Tipo de imóvel, Status, Preço (Mínimo/Máximo)
+e Quartos (mínimo). O resto fica em "Mais filtros" (`<details>`, fechado) com
+badge contando filtros avançados ativos. Cabeçalho "FILTROS / Limpar" fica
+sticky. Botões saem de `FILTER_GROUPS` (`renderFilterControls`); campos usam
+`data-filter-input`. Estado único em `filterState`; `setFilters()` serve KPIs
+do painel e "Limpar".
 
-## Forma e microcopy
+## Microcopy
 
-Raios **concêntricos**: seção/bloco 20px (header, lateral, painel do mapa, cartões do painel e do financiamento), cartão interno 16px, botão/chip/campo 10-12px, trilho de seletor segmentado 14-16px com padding 4px e botão interno 10-12px (raio externo = interno + padding). HUD do mapa: 18px com botões de 14px. Círculo (`50%`) só em ícone/badge redondo. Sem emoji na UI
-(ícones de ação usam texto, ex. "R$" no botão de simular). Sem travessão (—)
-em texto visível; vazio de dado usa "-".
-
-## Superfícies sólidas, sem contorno
-
-Botão, chip, campo e cartão **não usam borda** pra se definir. A hierarquia é
-tonal: `--bg` (página) < `--panel` (sidebar, header, cartões, formulário) <
-`--panel-2` (botão secundário, chip, campo, aba). O contraste vem do texto
-(`--text` sobre `--panel-2`), nunca de uma linha. Botão secundário ("ghost")
-é preenchido com `--panel-2`, não transparente com contorno. Linhas só em
-tabela e lista de dados (`border-bottom` de linha). Foco de teclado:
-`outline: 2px solid var(--accent-text)` com `offset 2px` em todo elemento
-interativo (`:focus-visible`), inclusive campos do financiamento (antes
-`outline: none` sem substituto). Campo com erro de validação ganha
-`aria-invalid="true"` e contorno `--warn-text`.
-
-"Limpar" (filtros) é botão sólido (raio 10px) e só aparece quando há filtro ativo
-(`hasActiveFilters()`); ao clicar zera os filtros e some.
-
-## Separação de seções
-
-`.shell` tem `padding: 12px; gap: 12px`: header, lateral de filtros, painel do mapa (cabeçalho + mapa) e telas (painel de vendas, financiamento) são **blocos arredondados (20px) separados por espaço**, nunca coladas. No financiamento (iframe) o cabeçalho "Proposta de Financiamento" é um bloco próprio e os blocos numerados têm 24px de intervalo.
+Sentence case em rótulos e botões; caixa alta espaçada só em eyebrow e
+títulos de seção. Sem emoji, sem travessão em texto visível; dado vazio usa
+"-". Botão diz o que faz ("Importar", "Descartar"), nunca "OK".
 
 ## Camadas (z-index)
-
-Tokens no `:root`, nunca número solto acima do Leaflet (que usa até 1000):
 
 ```css
 --z-list: 1100; --z-drawer-backdrop: 1190; --z-drawer: 1200;
 --z-form-backdrop: 1290; --z-form: 1300; --z-toast: 1400;
 ```
 
-`<dialog>` de confirmação fica na top layer do navegador, acima de tudo.
+Dentro de `#mapWrap` (`isolation: isolate`) o Leaflet usa a própria pilha
+(até 1000). `<dialog>` de confirmação fica na top layer.
 
 ## Feedback e confirmação
 
 - **Toast** (`toast(msg, { type, action, duration })`): pilha centralizada
-  embaixo (`.toaster`, máx. 3). `type` = `info` | `ok` | `error` (erro usa
-  `role="alert"`). Ação opcional à direita (ex. "Desfazer", "Ver detalhes").
-  Substitui todo `alert()`.
+  embaixo, máx. 3; `error` usa `role="alert"`; ação opcional ("Desfazer").
 - **Desfazer em vez de perguntar**: excluir imóvel e arrastar pino salvam na
-  hora e oferecem "Desfazer" no toast. Confirmação só para o que não volta
-  (importar backup, descartar formulário editado, nova proposta).
-- **Confirmação** (`confirmDialog({ title, message, confirmLabel, danger })`):
-  `<dialog>` nativo (`#confirmDialog`), devolve `Promise<boolean>`, Esc
-  cancela, foco começa em "Cancelar". Substitui `confirm()`. Rótulo do botão
-  diz o que acontece ("Importar", "Descartar", "Limpar tudo"), nunca "OK".
-- **Modo marcar no mapa**: faixa `#addHint` no topo do mapa (tokens escuros)
-  com "Usar endereço" e "Cancelar"; Esc sai.
-- **Estado vazio**: lista sem imóveis oferece "Adicionar imóvel"; lista
-  filtrada sem resultado oferece "Limpar filtros". Painel vazio mostra
-  `#dashEmpty` no lugar dos cartões.
-- **Amenidades**: `#amenityStatus` diz por que não há pontos (zoom baixo,
-  buscando, falha de rede).
+  hora e oferecem "Desfazer". Confirmação só pro que não volta (importar
+  backup, descartar formulário editado, nova proposta).
+- **Confirmação** (`confirmDialog`): `<dialog>` nativo, Esc cancela, foco
+  começa em "Cancelar".
+- **Modo marcar no mapa**: aviso escuro embaixo do mapa com "Usar endereço"
+  e "Cancelar"; Esc sai; fecha popup aberto e esconde a legenda.
+- **Estado vazio**: lista sem imóveis oferece "Adicionar imóvel"; filtrada
+  sem resultado oferece "Limpar filtros"; painel vazio mostra `#dashEmpty`.
+- **Pontos de interesse**: `#amenityStatus` diz por que não há pontos
+  (zoom baixo, buscando, falha de rede).
 
 ## Navegação (rotas)
 
 Hash router: `#/mapa` (padrão), `#/painel`, `#/financiamento`,
-`#/imovel/<id>`. Recarregar a página mantém a tela; voltar do navegador
-funciona. Aba ativa usa `aria-current="page"`; telas usam o atributo
-`hidden` (`[hidden] { display: none !important }`).
+`#/imovel/<id>`. Recarregar mantém a tela; voltar do navegador funciona. Aba
+ativa usa `aria-current="page"` e o pill laranja.
 
 ## Painel de vendas
 
-KPIs são **botões**: clicar em "Vendidos" abre o mapa já filtrado por esse
-status, com a lista visível. Período do balanço (Mês, Trimestre, Semestre,
-Ano) é seletor segmentado (`.seg-group`), não `<select>`. Balanço conta pela
-data em que o status mudou (`statusChangedAt`), não pela última edição.
-Valores numéricos em colunas usam `.num` (`tabular-nums`). Abaixo de 600px
-os KPIs viram grade de 2 colunas com o total ocupando a linha inteira.
+KPIs são botões (card creme). Período do balanço é seletor segmentado.
+Balanço conta pela data em que o status mudou (`statusChangedAt`). Colunas
+numéricas usam `.num` (`tabular-nums`). Abaixo de 600px os KPIs viram 2
+colunas com o total na linha inteira.
 
 ## Detalhe do imóvel
 
 Ações no topo (Editar, Simular financiamento, Ver no mapa), "Excluir" no
-rodapé em texto vermelho (`.danger-text`). Ficha em lista de definição
-(`.detail-facts`, 2 colunas, 1 abaixo de 900px); campo sem valor não
-aparece. Galeria com miniaturas clicáveis. Títulos longos quebram
-(`overflow-wrap: anywhere`).
+rodapé em texto vermelho. Ficha em lista de definição (2 colunas, 1 abaixo de
+900px). Galeria com miniaturas. Títulos longos quebram.
+
+## Financiamento
+
+Mesmo contexto escuro, Montserrat nos títulos de bloco e nos valores grandes
+(VI no topo, modo Apresentar), Inter no resto. Campos com contorno
+`--control-line` sobre fundo transparente. Abaixo de 480px campos em 1 coluna;
+modo Apresentar com valores em `clamp()` que cabem em 320px.
 
 ## Acessibilidade (piso)
 
-Link "Pular para o mapa" (primeiro Tab); filtros em `role="group"` com rótulo e
-`aria-pressed` nos chips; formulário lateral é `role="dialog"` e fica
-`inert` quando fechado (fora do Tab); Esc fecha na ordem diálogo >
-formulário > modo marcar > gaveta; `/` foca a busca;
-`prefers-reduced-motion` zera animações e transições.
-
-Celular (testado em 320, 390 e 412px): em `pointer: coarse` todo controle tem
-pelo menos 36px de altura (chips, segmentos, abas, botões do topo 40px);
-textos de instrução dizem "Toque" (`.txt-coarse`) em vez de "Clique"
-(`.txt-fine`). Popup do mapa nunca passa da altura do mapa (`maxHeight` no
-`popupopen`, rola por dentro) e esconde o zoom enquanto aberto (pinça segue).
-Modo marcar fecha popup aberto e esconde a legenda de amenidades. Abaixo de
-600px a aba vira "Painel" e a busca mostra só "Buscar". Financiamento abaixo
-de 480px: campos em 1 coluna; modo Apresentar com valores em `clamp()` que
-cabem em 320px.
+Link "Pular para o mapa"; filtros em `role="group"` com `aria-pressed`;
+formulário lateral `role="dialog"` e `inert` quando fechado; Esc fecha na
+ordem diálogo > formulário > modo marcar > gaveta; `/` foca a busca; foco
+visível `2px solid var(--accent-text)` com offset 2px; campo inválido ganha
+`aria-invalid`. Hero e ilustrações são `aria-hidden`. Em `pointer: coarse`
+todo controle tem ≥36px (abas e botões do topo 40px) e instruções dizem
+"Toque". Popup nunca passa da altura do mapa e esconde o zoom no celular.
+`prefers-reduced-motion` zera animações.
 
 ## Arquivos e segurança
 
-- `mapa-imoveis/index.html`: só marcação e CSS. Lógica em `app.js`
-  (script clássico, carrega depois do Leaflet; sem outro framework).
-- `mapa-imoveis/financiamento.html` + `financiamento.js`: mesma regra.
+- `index.html`: marcação e CSS. Lógica em `app.js`; estilo do mapa em
+  `mapa-estilo.js` (carrega antes do `app.js`). Sem framework.
+- `financiamento.html` + `financiamento.js`: mesma regra.
 - Sem `onclick` inline: ações via `data-action` + delegação (`ACTIONS`).
-- Todo dado de registro que entra em `innerHTML` passa por `escapeHtml()`.
-  Backup importado é normalizado campo a campo (`normalizeProperty`,
-  `normalizeCondo`); id fora de `[A-Za-z0-9_-]` é descartado; foto só entra
-  como `data:image/(jpeg|png|webp|gif);base64`.
-- CDN com versão fixa e `integrity` (SRI). Cabeçalhos em `vercel.json`:
-  CSP, `nosniff`, `Referrer-Policy`, `X-Frame-Options SAMEORIGIN`,
-  `Permissions-Policy`. Domínio novo (tiles, API) precisa entrar na CSP.
-  `script-src` sem `'unsafe-eval'`: o painel de filtros era Alpine (avalia
-  expressões com eval) e virou JS puro em `app.js`. Não reintroduzir lib que
-  precise de eval.
+- Todo dado de registro em `innerHTML` passa por `escapeHtml()`. Backup
+  importado é normalizado campo a campo; foto só entra como
+  `data:image/(jpeg|png|webp|gif);base64`.
+- CDN com versão fixa e `integrity` (SRI): Leaflet, MapLibre GL (JS e CSS) e
+  o plugin maplibre-gl-leaflet.
+- CSP em `vercel.json`: `connect-src` inclui `tiles.openfreemap.org` (estilo,
+  tiles e fontes do mapa); `worker-src blob:` (workers do MapLibre).
+  `script-src` sem `'unsafe-eval'` (MapLibre não usa eval). Domínio novo
+  precisa entrar na CSP.
 - Mapa ↔ financiamento por `postMessage` só com `location.origin`.
