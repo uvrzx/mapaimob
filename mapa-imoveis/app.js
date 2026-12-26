@@ -248,14 +248,24 @@ async function dbPut(storeName, record) {
   return txDone(tx, record);
 }
 
-// tudo ou nada: usado no import pra não deixar backup pela metade
-async function dbPutMany(storeName, records) {
-  if (!records.length) return records;
+async function dbPutMany(condos, properties, legacy = false) {
   const db = await dbOpen();
-  const tx = db.transaction(storeName, 'readwrite');
-  const store = tx.objectStore(storeName);
-  records.forEach((r) => store.put(r));
-  return txDone(tx, records);
+  const tx = db.transaction(['condos', 'properties'], 'readwrite');
+  const store = tx.objectStore('condos');
+  try {
+    for (const condo of condos) {
+      if (legacy && !condo.photos.length) {
+        // A versão 1 não serializava as fotos do condomínio.
+        const req = store.get(condo.id);
+        req.onsuccess = () => store.put({ ...condo, photos: cleanPhotos(req.result?.photos) });
+      } else store.put(condo);
+    }
+    for (const property of properties) tx.objectStore('properties').put(property);
+  } catch (err) {
+    tx.abort();
+    throw err;
+  }
+  return txDone(tx);
 }
 
 async function dbGet(storeName, id) {
@@ -267,13 +277,13 @@ async function dbGet(storeName, id) {
   });
 }
 
-async function dbGetAll(storeName) {
+async function dbGetAll() {
   const db = await dbOpen();
-  return new Promise((resolve, reject) => {
-    const req = db.transaction(storeName, 'readonly').objectStore(storeName).getAll();
-    req.onsuccess = () => resolve(req.result || []);
-    req.onerror = (e) => reject(e.target.error);
-  });
+  const tx = db.transaction(['condos', 'properties'], 'readonly');
+  const condos = tx.objectStore('condos').getAll();
+  const properties = tx.objectStore('properties').getAll();
+  await txDone(tx);
+  return [condos.result, properties.result];
 }
 
 async function dbDelete(storeName, id) {
@@ -320,7 +330,7 @@ function cleanEnum(value, allowed, fallback) {
 
 function cleanCoords(value) {
   if (!Array.isArray(value) || value.length !== 2) return null;
-  const [lat, lng] = value.map((v) => (v === null || v === '' ? NaN : Number(v)));
+  const [lat, lng] = value.map((v) => typeof v === 'number' || (typeof v === 'string' && v.trim()) ? Number(v) : NaN);
   return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? [lat, lng] : null;
 }
 
@@ -470,8 +480,9 @@ function matchesFilters(property, condosById, rawFilters) {
   if (filters.status.length && !filters.status.includes(property.status)) return false;
   if (filters.priceMin != null || filters.priceMax != null) {
     const inRange = (price) => price > 0 && (filters.priceMin == null || price >= filters.priceMin) && (filters.priceMax == null || price <= filters.priceMax);
-    const relevantPrices = filters.dealType === 'aluguel' ? [property.rentPrice]
-      : filters.dealType === 'venda' ? [property.salePrice]
+    const deal = filters.dealType === 'ambos' ? property.dealType : filters.dealType;
+    const relevantPrices = deal === 'aluguel' ? [property.rentPrice]
+      : deal === 'venda' ? [property.salePrice]
       : [property.salePrice, property.rentPrice];
     if (!relevantPrices.some(inRange)) return false;
   }
@@ -525,6 +536,8 @@ function matchesFilters(property, condosById, rawFilters) {
   console.assert(matchesFilters(propA, {}, { ...baseFilters, priceMax: '', areaMax: '' }) === true, 'ASSERT FAIL: campo numérico apagado (\'\') não pode filtrar');
 
   const propRental = { ...propA, dealType: 'aluguel', salePrice: 0, rentPrice: 2500 };
+  console.assert(!matchesFilters({ ...propA, rentPrice: 2500 }, {}, { priceMax: 3000 }), 'ASSERT FAIL: venda exclusiva não deve casar pelo aluguel antigo');
+  console.assert(!matchesFilters({ ...propRental, salePrice: 500000 }, {}, { priceMin: 400000 }), 'ASSERT FAIL: aluguel exclusivo não deve casar pelo preço de venda antigo');
   console.assert(matchesFilters(propRental, {}, { ...baseFilters, priceMin: 2000, priceMax: 3000 }) === true, 'ASSERT FAIL: matchesFilters (ambos) deveria aceitar aluguel dentro da faixa de preço via rentPrice');
   console.assert(matchesFilters(propRental, {}, { ...baseFilters, priceMin: 2000, priceMax: 3000, dealType: 'venda' }) === false, 'ASSERT FAIL: matchesFilters (venda) não deveria considerar rentPrice');
   const propAgent = { ...propA, agentResponsible: 'Ana Paula' };
@@ -640,8 +653,8 @@ function savePrefs(patch) {
 // folga para o popup não abrir por baixo da HUD (topo) nem do botão de camadas (direita)
 const POPUP_OPTIONS = { autoPanPaddingTopLeft: [16, 72], autoPanPaddingBottomRight: [64, 16] };
 let map, markersLayer, condoMarkersLayer;
-const markersById = {};
-const condoMarkersById = {};
+const markersById = Object.create(null);
+const condoMarkersById = Object.create(null);
 
 function initialMapView() {
   const v = prefs.mapView;
@@ -757,14 +770,13 @@ function setPoiStatus(status) {
 
 async function fetchAndRenderPois() {
   syncPoiLayers();
+  if (poiController) { poiController.abort(); poiController = null; }
   if (map.getZoom() < POI_MIN_ZOOM) {
-    if (poiController) { poiController.abort(); poiController = null; }
     setPoiStatus('zoom');
     return;
   }
   const bounds = map.getBounds();
   if (lastPoiBounds && lastPoiBounds.contains(bounds)) { setPoiStatus('idle'); return; }
-  if (poiController) poiController.abort();
   poiController = new AbortController();
   const { signal } = poiController;
   const padded = bounds.pad(0.3);
@@ -779,11 +791,13 @@ async function fetchAndRenderPois() {
     });
     if (!res.ok) throw new Error('Overpass HTTP ' + res.status);
     const data = await res.json();
-    renderPoiElements(Array.isArray(data.elements) ? data.elements : []);
+    if (signal.aborted) return;
+    if (data.remark || !Array.isArray(data.elements)) throw new Error('Resposta incompleta do Overpass');
+    renderPoiElements(data.elements);
     lastPoiBounds = padded;
     setPoiStatus('idle');
   } catch (err) {
-    if (err.name === 'AbortError') return; // pedido antigo cancelado por um movimento mais novo
+    if (signal.aborted) return;
     console.error('[POI] falha ao buscar amenidades', err);
     setPoiStatus('error');
   }
@@ -1381,8 +1395,9 @@ async function saveMarkerPosition(marker, id) {
   const property = findProperty(id);
   if (!property) return;
   const previous = property.coordinates;
-  const pos = marker.getLatLng();
-  property.coordinates = [pos.lat, pos.lng];
+  const pos = marker.getLatLng().wrap();
+  const moved = [pos.lat, pos.lng];
+  property.coordinates = moved;
   try {
     await dbPut('properties', property);
   } catch (err) {
@@ -1397,9 +1412,9 @@ async function saveMarkerPosition(marker, id) {
       label: 'Desfazer',
       onClick: async () => {
         const current = findProperty(id);
-        if (!current) return;
+        if (current?.coordinates !== moved) return;
+        try { await dbPut('properties', { ...current, coordinates: previous }); } catch (err) { console.error(err); toast('Não foi possível desfazer.', { type: 'error' }); return; }
         current.coordinates = previous;
-        try { await dbPut('properties', current); } catch (err) { console.error(err); toast('Não foi possível desfazer.', { type: 'error' }); return; }
         upsertMarker(current); // o marker capturado pode ter sido recriado desde o arraste
         notifyPropertiesUpdated();
       }
@@ -1433,7 +1448,10 @@ async function deleteProperty(id) {
       label: 'Desfazer',
       onClick: async () => {
         try {
-          await dbPut('properties', property);
+          const db = await dbOpen();
+          const tx = db.transaction('properties', 'readwrite');
+          tx.objectStore('properties').add(property);
+          await txDone(tx);
         } catch (err) {
           console.error(err);
           toast('Não foi possível restaurar o imóvel.', { type: 'error' });
@@ -1482,9 +1500,10 @@ function focusPropertyOnMap(id) {
 }
 
 async function loadAllProperties() {
-  const [rawCondos, rawProperties] = await Promise.all([dbGetAll('condos'), dbGetAll('properties')]);
+  const [rawCondos, rawProperties] = await dbGetAll();
   appState.condos = rawCondos.map(normalizeCondo).filter(Boolean);
-  appState.condosById = Object.fromEntries(appState.condos.map((c) => [c.id, c]));
+  appState.condosById = Object.create(null);
+  appState.condos.forEach((c) => { appState.condosById[c.id] = c; });
   appState.properties = rawProperties.map(normalizeProperty).filter(Boolean);
   const skipped = rawProperties.length - appState.properties.length;
   if (skipped) console.warn(`[dados] ${skipped} registro(s) de imóvel ignorado(s) por formato inválido`);
@@ -1501,11 +1520,12 @@ let condoFormMode = null; // null | 'new' | 'edit'
 let editingCondoId = null;
 let geocodePreviewMarker = null;
 let formSession = 0;
+let pendingPhotos = 0;
 
 function serializeForm() {
   const values = Array.from($('propertyForm').querySelectorAll('input:not([type=file]), select, textarea'))
     .map((el) => (el.type === 'checkbox' ? el.checked : el.value));
-  return JSON.stringify([values, formPhotos.length, condoFormPhotos.length, condoFormMode]);
+  return JSON.stringify([values, formPhotos.map(blobUrl), condoFormPhotos.map(blobUrl), condoFormMode, pendingPhotos]);
 }
 
 function isFormDirty() {
@@ -1591,6 +1611,7 @@ function closePropertyForm() {
 }
 
 async function requestCloseForm() {
+  if (formBusy) return;
   if (!$('propertyForm').classList.contains('open')) return;
   if (isFormDirty()) {
     const discard = await confirmDialog({
@@ -1622,6 +1643,10 @@ const GEOCODE_CONFIG = {
 };
 
 async function geocodeAddress(prefix) {
+  const session = formSession;
+  const condoSession = condoFormPhotos;
+  const address = () => ['street', 'number', 'neighborhood', 'city'].map((key) => $(`${prefix}_${key}`).value);
+  const original = address();
   const street = $(`${prefix}_street`).value.trim();
   const number = $(`${prefix}_number`).value.trim();
   const neighborhood = $(`${prefix}_neighborhood`).value.trim();
@@ -1639,17 +1664,19 @@ async function geocodeAddress(prefix) {
   btn.textContent = 'Buscando...';
   try {
     const url = `${NOMINATIM_URL}/search?format=json&limit=1&countrycodes=br&q=${encodeURIComponent(query)}`;
-    const res = await fetch(url, { headers: { 'Accept-Language': 'pt-BR' } });
+    const res = await fetch(url, { headers: { 'Accept-Language': 'pt-BR' }, signal: AbortSignal.timeout?.(15000) });
     if (!res.ok) throw new Error('Nominatim HTTP ' + res.status);
     const results = await res.json();
-    const lat = parseFloat(results[0] && results[0].lat);
-    const lng = parseFloat(results[0] && results[0].lon);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    if (session !== formSession || (prefix === 'c' && condoSession !== condoFormPhotos)
+        || address().some((v, i) => v !== original[i])) return;
+    const coords = cleanCoords([results[0]?.lat, results[0]?.lon]);
+    if (!coords) {
       toast(prefix === 'c'
         ? 'Endereço do prédio não encontrado. Ele vai usar a posição do imóvel.'
         : 'Endereço não encontrado. Confira a rua e o número, ou clique no mapa.', { type: 'error' });
       return;
     }
+    const [lat, lng] = coords;
     $(`${prefix}_lat`).value = lat;
     $(`${prefix}_lng`).value = lng;
     flyTo([lat, lng], 17);
@@ -1685,7 +1712,7 @@ async function prefillAddressFromCoords(lat, lng) {
     const wasClean = serializeForm() === formSnapshot;
     const fill = (id, value, replaceable = []) => {
       const el = $(id);
-      const v = cleanString(value, 200);
+      const v = cleanString(value, el.maxLength);
       if (v && (el.value.trim() === '' || replaceable.includes(el.value.trim()))) el.value = v;
     };
     fill('f_street', a.road || a.pedestrian || a.residential || a.footway);
@@ -1747,12 +1774,14 @@ function syncCondoButtons() {
   $('btnNewCondo').hidden = condoFormMode === 'new';
 }
 
-async function saveCondoFromForm(propertyCoords) {
+function readCondoForm(propertyCoords) {
   if (!condoFormMode) return null;
   const name = $('c_name').value.trim();
   if (!name) {
-    if (condoFormMode === 'edit') throw userError('Informe o nome do condomínio.');
-    return null; // "novo condomínio" aberto e deixado em branco: ignora, como antes
+    if (condoFormMode === 'new' && !condoFormPhotos.length && $('c_city').value === DEFAULT_CITY
+        && !['c_street', 'c_number', 'c_neighborhood', 'c_description', 'c_monthlyFee', 'c_lat', 'c_lng'].some((id) => $(id).value)
+        && !CONDO_AMENITIES.some((k) => $(`c_${k}`).checked)) return null;
+    throw userError('Informe o nome do condomínio ou descarte o cadastro do condomínio.');
   }
   const base = condoFormMode === 'edit' ? appState.condosById[editingCondoId] : null;
   const cLat = toNumberOrNull($('c_lat').value);
@@ -1762,6 +1791,7 @@ async function saveCondoFromForm(propertyCoords) {
     id: base ? base.id : uid('c'),
     name,
     address: {
+      complement: base?.address.complement || '',
       street: $('c_street').value,
       number: $('c_number').value,
       neighborhood: $('c_neighborhood').value,
@@ -1773,15 +1803,7 @@ async function saveCondoFromForm(propertyCoords) {
     monthlyFee: $('c_monthlyFee').value,
     ...Object.fromEntries(CONDO_AMENITIES.map((k) => [k, $(`c_${k}`).checked]))
   });
-  await dbPut('condos', condo);
-  // se o imóvel falhar depois, salvar de novo atualiza este condomínio em vez de criar outro
-  condoFormMode = 'edit';
-  editingCondoId = condo.id;
-  const idx = appState.condos.findIndex((c) => c.id === condo.id);
-  if (idx >= 0) appState.condos[idx] = condo; else appState.condos.push(condo);
-  appState.condosById[condo.id] = condo;
-  refreshCondoSelect();
-  return condo.id;
+  return condo;
 }
 
 function refreshCondoSelect() {
@@ -1882,6 +1904,7 @@ function showFormErrors(errors) {
 
 function setFormBusy(busy) {
   formBusy = busy;
+  $('propertyFormEl').inert = busy;
   const btn = $('btnSaveForm');
   btn.disabled = busy;
   btn.textContent = busy ? 'Salvando...' : 'Salvar';
@@ -1890,19 +1913,39 @@ function setFormBusy(busy) {
 async function savePropertyForm(event) {
   event.preventDefault();
   if (formBusy) return;
+  if (pendingPhotos || $('btnGeocodeAddress').disabled || $('btnGeocodeCondo').disabled) {
+    showFormErrors([{ message: 'Aguarde o processamento das fotos ou a busca do endereço antes de salvar.' }]);
+    return;
+  }
   const property = readPropertyForm();
   const errors = validateProperty(property);
+  const normalized = normalizeProperty(property);
+  for (const [key, value] of Object.entries(property)) {
+    const input = $('f_' + key);
+    if (input?.type === 'number' && !input.disabled && (input.validity.badInput || normalized[key] !== value)) {
+      errors.push({ field: key, message: 'Valor inválido em ' + input.labels[0].textContent.trim() + '.' });
+    }
+  }
+  const fee = $('c_monthlyFee');
+  if (condoFormMode && (fee.validity.badInput || cleanNumber(fee.value) !== Number(fee.value))) {
+    errors.push({ message: 'Valor de condomínio inválido.' });
+  }
   if (errors.length) { showFormErrors(errors); return; }
   clearFormErrors();
   const existing = findProperty(property.id);
   setFormBusy(true);
   try {
-    const condoId = await saveCondoFromForm(property.coordinates);
-    if (condoId) property.condoId = condoId;
+    const condo = readCondoForm(property.coordinates);
+    if (condo) property.condoId = condo.id;
     property.statusChangedAt = existing && existing.status === property.status
       ? (existing.statusChangedAt || existing.updatedAt || property.updatedAt)
       : property.updatedAt;
-    await dbPut('properties', property);
+    await dbPutMany(condo ? [condo] : [], [property]);
+    if (condo) {
+      const idx = appState.condos.findIndex((c) => c.id === condo.id);
+      if (idx >= 0) appState.condos[idx] = condo; else appState.condos.push(condo);
+      appState.condosById[condo.id] = condo;
+    }
   } catch (err) {
     console.error(err);
     showFormErrors([{ field: null, message: err.userMessage || 'Não foi possível salvar o imóvel. Tente de novo.' }]);
@@ -1975,10 +2018,15 @@ async function addPhotos(fileList, target) {
     if (target.length >= MAX_PHOTOS) { overLimit += 1; continue; }
     if (!file.type.startsWith('image/')) { failed += 1; continue; }
     try {
-      target.push(await resizeImageToBlob(file, 1600));
+      pendingPhotos += 1;
+      const blob = await resizeImageToBlob(file, 1600);
+      if (target.length < MAX_PHOTOS) target.push(blob);
+      else overLimit += 1;
     } catch (err) {
       console.warn('[fotos]', file.name, err);
       failed += 1;
+    } finally {
+      pendingPhotos -= 1;
     }
   }
   if (failed) toast(`Não foi possível ler ${failed === 1 ? '1 arquivo' : `${failed} arquivos`}. Use fotos JPG, PNG ou WebP.`, { type: 'error' });
@@ -2242,8 +2290,10 @@ async function exportBackup() {
   const btn = $('btnExport');
   btn.disabled = true;
   try {
-    const properties = (await dbGetAll('properties')).map(normalizeProperty).filter(Boolean);
-    const condos = (await dbGetAll('condos')).map(normalizeCondo).filter(Boolean);
+    const [rawCondos, rawProperties] = await dbGetAll();
+    const properties = rawProperties.map(normalizeProperty).filter(Boolean);
+    const condos = rawCondos.map(normalizeCondo).filter(Boolean);
+    const skipped = rawProperties.length + rawCondos.length - properties.length - condos.length;
     const payload = {
       version: 2,
       exportedAt: new Date().toISOString(),
@@ -2259,7 +2309,7 @@ async function exportBackup() {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast(`Backup exportado: ${plural(properties.length, 'imóvel', 'imóveis')} e ${plural(condos.length, 'condomínio', 'condomínios')}.`, { type: 'ok' });
+    toast(`Backup exportado: ${plural(properties.length, 'imóvel', 'imóveis')} e ${plural(condos.length, 'condomínio', 'condomínios')}.${skipped ? ` Atenção: ${plural(skipped, 'registro ilegível ficou', 'registros ilegíveis ficaram')} de fora.` : ''}`, skipped ? { type: 'error', duration: 10000 } : { type: 'ok' });
   } catch (err) {
     console.error(err);
     toast('Não foi possível exportar o backup.', { type: 'error' });
@@ -2268,9 +2318,22 @@ async function exportBackup() {
   }
 }
 
-function decodeRecordPhotos(record) {
-  const photos = (Array.isArray(record.photos) ? record.photos : []).map(dataUrlToBlob).filter(Boolean);
-  return { ...record, photos };
+// Aproveita tudo que dá para ler e conta o que ficaria de fora: um registro ruim não pode impedir a restauração do resto
+function decodeRecords(records, normalize, legacy = false) {
+  const ids = new Set();
+  const out = { records: [], skipped: 0, lostPhotos: 0 };
+  for (const record of records) {
+    const raw = record && Array.isArray(record.photos) ? record.photos : [];
+    // a versão 1 exportava foto de condomínio como {}: não é foto perdida neste arquivo
+    const encoded = raw.filter((p) => !(legacy && p && p.constructor === Object && !Object.keys(p).length));
+    const photos = encoded.map(dataUrlToBlob).filter(Boolean);
+    const result = record && !ids.has(record.id) ? normalize({ ...record, photos }) : null;
+    if (!result) { out.skipped += 1; continue; }
+    ids.add(result.id);
+    out.lostPhotos += encoded.length - photos.length;
+    out.records.push(result);
+  }
+  return out;
 }
 
 async function importBackup(file) {
@@ -2287,24 +2350,39 @@ async function importBackup(file) {
     toast('Esse arquivo não é um backup do mapa (faltam imóveis/condomínios).', { type: 'error' });
     return;
   }
-  const condos = payload.condos.map((c) => normalizeCondo(decodeRecordPhotos(c))).filter(Boolean);
-  const properties = payload.properties.map((p) => normalizeProperty(decodeRecordPhotos(p))).filter(Boolean);
-  const skipped = payload.properties.length + payload.condos.length - properties.length - condos.length;
+  if (payload.version > 2) {
+    toast('Este backup é de uma versão mais nova do mapa. Recarregue a página e tente de novo.', { type: 'error' });
+    return;
+  }
+  const legacy = payload.version !== 2;
+  const decodedCondos = decodeRecords(payload.condos, normalizeCondo, legacy);
+  const decodedProperties = decodeRecords(payload.properties, normalizeProperty);
+  const condos = decodedCondos.records;
+  const properties = decodedProperties.records;
+  const skipped = decodedCondos.skipped + decodedProperties.skipped;
+  const lostPhotos = decodedCondos.lostPhotos + decodedProperties.lostPhotos;
+  const losses = [skipped && plural(skipped, 'registro ilegível ou repetido', 'registros ilegíveis ou repetidos'),
+    lostPhotos && plural(lostPhotos, 'foto ilegível', 'fotos ilegíveis')].filter(Boolean).join(' e ');
   const ok = await confirmDialog({
     title: 'Importar backup?',
-    message: `${plural(properties.length, 'imóvel', 'imóveis')} e ${plural(condos.length, 'condomínio', 'condomínios')}. Registros com o mesmo código serão substituídos; os demais continuam como estão.`,
+    message: `${plural(properties.length, 'imóvel', 'imóveis')} e ${plural(condos.length, 'condomínio', 'condomínios')}. Registros com o mesmo código serão substituídos; os demais continuam como estão.${losses ? ` Atenção: vai ficar de fora ${losses}.` : ''}`,
     confirmLabel: 'Importar'
   });
   if (!ok) return;
   try {
-    await dbPutMany('condos', condos);
-    await dbPutMany('properties', properties);
-    await loadAllProperties();
-    if (appState.mapMode === 'condominio') renderCondoMarkers();
-    toast(`Importação concluída: ${plural(properties.length, 'imóvel', 'imóveis')} e ${plural(condos.length, 'condomínio', 'condomínios')}.${skipped ? ` ${plural(skipped, 'registro inválido ignorado', 'registros inválidos ignorados')}.` : ''}`, { type: 'ok', duration: 7000 });
+    await dbPutMany(condos, properties, legacy);
   } catch (err) {
     console.error(err);
-    toast('Erro ao importar o backup. Nada foi alterado nos imóveis.', { type: 'error' });
+    toast('Erro ao importar o backup. Nada foi alterado.', { type: 'error' });
+    return;
+  }
+  try {
+    await loadAllProperties();
+    if (appState.mapMode === 'condominio') renderCondoMarkers();
+    toast(`Importação concluída: ${plural(properties.length, 'imóvel', 'imóveis')} e ${plural(condos.length, 'condomínio', 'condomínios')}.`, { type: 'ok', duration: 7000 });
+  } catch (err) {
+    console.error(err);
+    toast('Backup salvo. Falha ao atualizar a tela. Recarregue a página.', { type: 'error' });
   }
 }
 

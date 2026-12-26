@@ -25,19 +25,20 @@
   const fmtMoneyInput = n => n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   // "1.234,56" | "1234,56" | "1234.56" -> 1234.56
-  function parseMoney(str) {
+  function parseMoney(str, percent = false) {
     if (typeof str !== 'string') return 0;
     let s = str.trim().replace(/[^\d.,-]/g, '');
     if (!s) return 0;
     // remove separador de milhar (.) e usa , como decimal, se houver ,
     if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
-    const n = parseFloat(s);
+    else if (!percent && /^-?\d{1,3}(?:\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+    const n = Number(s);
     return Number.isFinite(n) ? n : 0;
   }
   // "25,001" (percent) -> 0.25001
-  function parsePct(str) { return parseMoney(str) / 100; }
+  function parsePct(str) { return parseMoney(str, true) / 100; }
   function parseInt10(str) {
-    const n = parseInt(String(str).replace(/\D/g, ''), 10);
+    const n = /^\d+$/.test(str.trim()) ? Number(str) : 0;
     return Number.isFinite(n) ? n : 0;
   }
 
@@ -61,10 +62,10 @@
     const pos_chave_total = VI * s.pos_chave_pct;
     const reforco_total = s.reforcos_qtd > 0 ? s.reforco_parcela * s.reforcos_qtd : 0;
     const carteira_obra = sobra_construtora - pos_chave_total - reforco_total - s.chaves_parcela - s.ato;
-    const parcela_mensal_obra = s.parcelas_obra > 0 ? carteira_obra / s.parcelas_obra : NaN;
+    const parcela_mensal_obra = s.parcelas_obra > 0 && carteira_obra >= 0 ? carteira_obra / s.parcelas_obra : NaN;
     const parcela_pos_chave = s.parcelas_pos_chave > 0 ? pos_chave_total / s.parcelas_pos_chave : NaN;
 
-    const risco_max = s.risco_max > 0 ? s.risco_max : 0.25;
+    const risco_max = s.risco_max >= 0 ? s.risco_max : 0.25;
     const risco_total = VI > 0 ? (sobra_construtora - s.ato) / VI : NaN;
     const risco_ok = Number.isFinite(risco_total) ? risco_total <= risco_max : true;
     const status_risco = risco_ok ? 'RISCO OK' : 'ATENÇÃO! AUMENTAR ATO!';
@@ -81,7 +82,10 @@
     else regra_reforco = EMPTY;
 
     // checksum: soma de tudo que o cliente paga deve fechar em VI
-    const total_pago = subtotal_financ + s.ato + carteira_obra + reforco_total + s.chaves_parcela + pos_chave_total;
+    const pagoEmParcelas = (valor, quantidade) => Number.isFinite(valor) ? parseMoney(fmtMoneyInput(valor)) * quantidade : 0;
+    const total_pago = subtotal_financ + s.ato + reforco_total + s.chaves_parcela
+      + pagoEmParcelas(parcela_mensal_obra, s.parcelas_obra)
+      + pagoEmParcelas(parcela_pos_chave, s.parcelas_pos_chave);
 
     return {
       pct_financ, subtotal_financ, sobra_construtora, status_proposta,
@@ -157,7 +161,11 @@
     if (state.VI <= 0) setOut('checksum_note', '');
     else {
       const diff = r.total_pago - state.VI;
-      setOut('checksum_note', Math.abs(diff) < 0.01 ? 'Fecha exatamente com o valor do imóvel.' : `Diferença de ${fmtMoney(diff)}: revisar.`);
+      // cada parcela arredonda até meio centavo; acima disso é erro de verdade
+      const folga = 0.005 * (state.parcelas_obra + state.parcelas_pos_chave) + 0.005;
+      setOut('checksum_note', Math.abs(diff) < 0.005 ? 'Fecha exatamente com o valor do imóvel.'
+        : Math.abs(diff) <= folga ? `Fecha. ${fmtMoney(Math.abs(diff))} de arredondamento das parcelas: ajustar na última.`
+          : `Diferença de ${fmtMoney(diff)}: revisar.`);
     }
   }
 
@@ -184,6 +192,7 @@
       const v = values[i.dataset.field];
       if (typeof v !== 'string') return;
       i.value = v.slice(0, 40);
+      if (!i.value.trim()) return;
       state[i.dataset.field] = (PARSERS[i.dataset.type] || parseMoney)(i.value);
     });
     if (typeof draft.cliente === 'string') {
@@ -193,7 +202,7 @@
   }
 
   function setVI(vi) {
-    state.VI = vi;
+    state.VI = parseMoney(fmtMoneyInput(vi));
     const viInput = document.querySelector('[data-field="VI"]');
     if (viInput) {
       viInput.value = fmtMoneyInput(vi);
@@ -212,7 +221,7 @@
     const el = e.target;
     if (el.dataset && el.dataset.field) {
       const parse = PARSERS[el.dataset.type] || parseMoney;
-      state[el.dataset.field] = parse(el.value);
+      state[el.dataset.field] = el.value.trim() ? parse(el.value) : DEFAULTS[el.dataset.field];
       render();
       saveDraft();
     }
@@ -230,6 +239,8 @@
     if (el.dataset && el.dataset.field && el.dataset.type === 'money' && el.value.trim()) {
       const n = parseMoney(el.value);
       el.value = n ? fmtMoneyInput(n) : '';
+      state[el.dataset.field] = parseMoney(el.value);
+      render();
       saveDraft();
     }
   }, true);
