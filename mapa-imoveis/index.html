@@ -119,12 +119,15 @@
   .hero-hide:hover { background: var(--cream); }
   .hero-hide .ico { width: 16px; height: 16px; }
   #mapView.no-hero .hero { display: none !important; }
+  .tool-btn.hero-show { display: none; }
   /* telas grandes: hero no topo e a tela rola; depois de rolar, filtros + mapa ocupam a altura toda */
   @media (min-width: 1100px) and (min-height: 760px) {
     #mapView { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
     #mapView .hero { display: flex; }
     #mapView .map-layout { flex: 1 0 auto; height: 100%; }
+    #mapView.no-hero .hero-show { display: inline-flex; } /* botão fixo pra trazer a apresentação de volta */
   }
+  @media (max-width: 1359px) { .tool-btn.hero-show { width: 36px; padding: 0; justify-content: center; } .hero-show .lbl { display: none; } }
 
   /* ==== Tela do mapa: filtros | cartão do mapa + resumo ==== */
   .layout-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -772,6 +775,7 @@
           <button type="button" id="btnHudFilter" class="tool-btn" aria-controls="sidebar" aria-expanded="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Filtrar</button>
         </div>
         <button type="button" id="btnToggleList" class="tool-btn" aria-controls="listPanel" aria-expanded="false">Mostrar lista</button>
+        <button type="button" id="btnShowHero" class="tool-btn hero-show" aria-controls="mapHero" aria-label="Mostrar apresentação" title="Mostrar apresentação"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg><span class="lbl">Apresentação</span></button>
       </div>
       <div class="content-row">
         <div id="mapWrap">
