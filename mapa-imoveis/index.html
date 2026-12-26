@@ -539,7 +539,7 @@
 </head>
 <body>
 <a class="skip-link" href="#contentPanel">Pular para o mapa</a>
-<div class="shell" x-data="filterApp()" x-init="init()">
+<div class="shell">
   <header>
     <h1><span class="brand-mark" aria-hidden="true">B</span><span class="h1-text">Bailiot MDI</span></h1>
     <nav class="view-tabs" aria-label="Telas">
@@ -547,7 +547,7 @@
       <button type="button" id="tabDashboard" class="view-tab">Painel de vendas</button>
       <button type="button" id="tabFinancing" class="view-tab">Financiamento</button>
     </nav>
-    <input id="quickSearch" class="quick-search" type="search" placeholder="Buscar endereço, bairro, apelido ou corretor  ( / )" aria-label="Buscar imóveis" autocomplete="off" x-model="filters.query" @input="apply()">
+    <input id="quickSearch" class="quick-search" type="search" placeholder="Buscar endereço, bairro, apelido ou corretor  ( / )" aria-label="Buscar imóveis" autocomplete="off" data-filter-input="query">
     <div class="hdr-actions">
       <button id="btnExport" class="ghost" type="button" title="Exportar backup" aria-label="Exportar backup"><span class="ico" aria-hidden="true">↓</span><span class="lbl">Exportar</span></button>
       <button id="btnImport" class="ghost" type="button" title="Importar backup" aria-label="Importar backup"><span class="ico" aria-hidden="true">↑</span><span class="lbl">Importar</span></button>
@@ -579,115 +579,73 @@
   <aside id="sidebar" aria-label="Filtros">
     <div class="sidebar-head">
       <h2>Filtros</h2>
-      <button type="button" class="reset-link" style="display:none" x-show="hasFilters()" @click="reset()">Limpar</button>
+      <button type="button" class="reset-link" id="btnResetFilters" data-action="reset-filters" hidden>Limpar</button>
       <button type="button" class="drawer-close" id="btnDrawerClose" aria-label="Fechar filtros">×</button>
     </div>
     <div id="filterPanel">
       <div class="f" role="group" aria-labelledby="lblDeal">
         <span class="f-label" id="lblDeal">Negócio</span>
-        <div class="seg-group">
-          <template x-for="opt in [{v:'ambos',l:'Ambos'},{v:'venda',l:'Comprar'},{v:'aluguel',l:'Alugar'}]" :key="opt.v">
-            <button type="button" :class="{active: filters.dealType===opt.v}" :aria-pressed="filters.dealType===opt.v" @click="filters.dealType=opt.v; apply()" x-text="opt.l"></button>
-          </template>
-        </div>
+        <div class="seg-group" data-filter-group="dealType"></div>
       </div>
       <div class="f" role="group" aria-labelledby="lblType">
         <span class="f-label" id="lblType">Tipo de imóvel</span>
-        <div class="type-grid">
-          <template x-for="ut in unitTypeOptions" :key="ut.value">
-            <button type="button" class="type-btn" :class="{active: filters.unitTypes.includes(ut.value)}" :aria-pressed="filters.unitTypes.includes(ut.value)" @click="toggleIn('unitTypes', ut.value)">
-              <span x-html="typeIcons[ut.value]"></span>
-              <span x-text="ut.label"></span>
-            </button>
-          </template>
-        </div>
+        <div class="type-grid" data-filter-group="unitTypes"></div>
       </div>
       <div class="f" role="group" aria-labelledby="lblStatus">
         <span class="f-label" id="lblStatus">Status</span>
-        <div class="chip-group">
-          <template x-for="st in statusOptions" :key="st.value">
-            <button type="button" class="chip" :class="{active: filters.status.includes(st.value)}" :aria-pressed="filters.status.includes(st.value)" x-text="st.label" @click="toggleIn('status', st.value)"></button>
-          </template>
-        </div>
+        <div class="chip-group" data-filter-group="status"></div>
       </div>
       <div class="f" role="group" aria-labelledby="lblPrice">
         <span class="f-label" id="lblPrice">Preço (R$)</span>
         <div class="row">
-          <input type="number" min="0" step="1000" inputmode="numeric" aria-label="Preço mínimo" x-model.number="filters.priceMin" @input="apply()" placeholder="mín">
-          <input type="number" min="0" step="1000" inputmode="numeric" aria-label="Preço máximo" x-model.number="filters.priceMax" @input="apply()" placeholder="máx">
+          <input type="number" min="0" step="1000" inputmode="numeric" aria-label="Preço mínimo" data-filter-input="priceMin" placeholder="mín">
+          <input type="number" min="0" step="1000" inputmode="numeric" aria-label="Preço máximo" data-filter-input="priceMax" placeholder="máx">
         </div>
       </div>
       <div class="f" role="group" aria-labelledby="lblRooms">
         <span class="f-label" id="lblRooms">Quartos mín</span>
-        <div class="stepper-group">
-          <button type="button" class="chip" :class="{active: filters.roomsMin===null}" :aria-pressed="filters.roomsMin===null" @click="filters.roomsMin=null; apply()">Todos</button>
-          <template x-for="n in [1,2,3,4]" :key="n">
-            <button type="button" class="chip" :class="{active: filters.roomsMin===n}" :aria-pressed="filters.roomsMin===n" @click="filters.roomsMin=n; apply()" x-text="n + (n===4?'+':'')"></button>
-          </template>
-        </div>
+        <div class="stepper-group" data-filter-group="roomsMin"></div>
       </div>
       <details class="adv">
-        <summary>Mais filtros <span class="adv-count" style="display:none" x-show="advancedFiltersActiveCount(filters) > 0" x-text="advancedFiltersActiveCount(filters)"></span></summary>
+        <summary>Mais filtros <span class="adv-count" id="advCount" hidden></span></summary>
         <div class="f" role="group" aria-labelledby="lblBath">
           <span class="f-label" id="lblBath">Banheiros mín</span>
-          <div class="stepper-group">
-            <button type="button" class="chip" :class="{active: filters.bathroomsMin===null}" :aria-pressed="filters.bathroomsMin===null" @click="filters.bathroomsMin=null; apply()">Todos</button>
-            <template x-for="n in [1,2,3,4]" :key="n">
-              <button type="button" class="chip" :class="{active: filters.bathroomsMin===n}" :aria-pressed="filters.bathroomsMin===n" @click="filters.bathroomsMin=n; apply()" x-text="n + (n===4?'+':'')"></button>
-            </template>
-          </div>
+          <div class="stepper-group" data-filter-group="bathroomsMin"></div>
         </div>
         <div class="f" role="group" aria-labelledby="lblParking">
           <span class="f-label" id="lblParking">Vagas mín</span>
-          <div class="stepper-group">
-            <button type="button" class="chip" :class="{active: filters.parkingMin===null}" :aria-pressed="filters.parkingMin===null" @click="filters.parkingMin=null; apply()">Todas</button>
-            <template x-for="n in [1,2,3,4]" :key="n">
-              <button type="button" class="chip" :class="{active: filters.parkingMin===n}" :aria-pressed="filters.parkingMin===n" @click="filters.parkingMin=n; apply()" x-text="n + (n===4?'+':'')"></button>
-            </template>
-          </div>
+          <div class="stepper-group" data-filter-group="parkingMin"></div>
         </div>
         <div class="f">
           <label class="f-label" for="fltSuites">Suítes mín</label>
-          <input id="fltSuites" type="number" min="0" step="1" inputmode="numeric" x-model.number="filters.suitesMin" @input="apply()">
+          <input id="fltSuites" type="number" min="0" step="1" inputmode="numeric" data-filter-input="suitesMin">
         </div>
         <div class="f" role="group" aria-labelledby="lblArea">
           <span class="f-label" id="lblArea">Área construída (m²)</span>
           <div class="row">
-            <input type="number" min="0" inputmode="numeric" aria-label="Área mínima" x-model.number="filters.areaMin" @input="apply()" placeholder="mín">
-            <input type="number" min="0" inputmode="numeric" aria-label="Área máxima" x-model.number="filters.areaMax" @input="apply()" placeholder="máx">
+            <input type="number" min="0" inputmode="numeric" aria-label="Área mínima" data-filter-input="areaMin" placeholder="mín">
+            <input type="number" min="0" inputmode="numeric" aria-label="Área máxima" data-filter-input="areaMax" placeholder="máx">
           </div>
         </div>
         <div class="f" role="group" aria-labelledby="lblFurnished">
           <span class="f-label" id="lblFurnished">Mobiliado</span>
-          <div class="seg-group">
-            <template x-for="opt in [{v:'qualquer',l:'Qualquer'},{v:'sim',l:'Sim'},{v:'não',l:'Não'},{v:'parcial',l:'Parcial'}]" :key="opt.v">
-              <button type="button" :class="{active: filters.furnished===opt.v}" :aria-pressed="filters.furnished===opt.v" @click="filters.furnished=opt.v; apply()" x-text="opt.l"></button>
-            </template>
-          </div>
+          <div class="seg-group" data-filter-group="furnished"></div>
         </div>
         <div class="f" role="group" aria-labelledby="lblPets">
           <span class="f-label" id="lblPets">Aceita pet</span>
-          <div class="seg-group">
-            <template x-for="opt in [{v:'qualquer',l:'Qualquer'},{v:'true',l:'Sim'},{v:'false',l:'Não'}]" :key="opt.v">
-              <button type="button" :class="{active: filters.petsAllowed===opt.v}" :aria-pressed="filters.petsAllowed===opt.v" @click="filters.petsAllowed=opt.v; apply()" x-text="opt.l"></button>
-            </template>
-          </div>
+          <div class="seg-group" data-filter-group="petsAllowed"></div>
         </div>
         <div class="f">
           <label class="f-label" for="fltNeighborhood">Bairro</label>
-          <input id="fltNeighborhood" type="text" autocomplete="off" x-model="filters.neighborhood" @input="apply()">
+          <input id="fltNeighborhood" type="text" autocomplete="off" data-filter-input="neighborhood">
         </div>
         <div class="f">
           <label class="f-label" for="fltAgent">Corretor</label>
-          <input id="fltAgent" type="text" autocomplete="off" x-model="filters.agentResponsible" @input="apply()">
+          <input id="fltAgent" type="text" autocomplete="off" data-filter-input="agentResponsible">
         </div>
         <div class="f" role="group" aria-labelledby="lblAmenities">
           <span class="f-label" id="lblAmenities">Amenidades do condomínio</span>
-          <div class="chip-group">
-            <template x-for="am in amenityOptions" :key="am.value">
-              <button type="button" class="chip" :class="{active: filters.amenities.includes(am.value)}" :aria-pressed="filters.amenities.includes(am.value)" x-text="am.label" @click="toggleIn('amenities', am.value)"></button>
-            </template>
-          </div>
+          <div class="chip-group" data-filter-group="amenities"></div>
         </div>
       </details>
     </div>
@@ -1000,6 +958,5 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
 <script src="app.js"></script>
-<script defer src="https://unpkg.com/alpinejs@3.17.6/dist/cdn.min.js" integrity="sha384-xIMl+lkjsDN8G/RIDBscY4bn6EwDgUiYfxXAt02gtaARqjJCvekwd9j1fMnY6n5x" crossorigin="anonymous"></script>
 </body>
 </html>

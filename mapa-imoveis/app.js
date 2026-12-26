@@ -1,8 +1,8 @@
 'use strict';
 /*
  * Bailiot MDI · mapa de imóveis
- * Script clássico (não módulo): Alpine lê filterApp/advancedFiltersActiveCount no escopo global.
- * Carregado depois do Leaflet e antes do Alpine (defer), no fim do <body>.
+ * Script clássico (não módulo), sem dependência além do Leaflet.
+ * Carregado depois do Leaflet, no fim do <body>.
  *
  * Regra de segurança: todo dado de imóvel/condomínio pode vir de um backup importado,
  * então NADA de registro entra em innerHTML sem escapeHtml(), e nenhum handler é inline:
@@ -440,7 +440,7 @@ function defaultFilters() {
 
 const NUMERIC_FILTERS = ['priceMin', 'priceMax', 'roomsMin', 'suitesMin', 'bathroomsMin', 'parkingMin', 'areaMin', 'areaMax'];
 
-// Alpine x-model.number devolve '' quando o campo é apagado; '' virava 0 nas comparações e
+// campo numérico apagado chega como ''; '' virava 0 nas comparações e
 // "preço máx" vazio escondia todos os imóveis. Aqui vazio/ inválido vira null (= sem filtro).
 function cleanFilters(raw) {
   const out = { ...defaultFilters(), ...(raw || {}) };
@@ -2007,33 +2007,121 @@ function renderCondoPhotoThumbs() {
 }
 
 /* === SECTION: FILTERS === */
-// Alpine só cuida da UI dos filtros; o filtro em si roda em applyFilters() (funciona mesmo sem Alpine)
-function filterApp() {
-  return {
-    filters: defaultFilters(),
-    unitTypeOptions: UNIT_TYPES.map((v) => ({ value: v, label: UNIT_TYPE_LABELS[v] })),
-    statusOptions: STATUS_OPTIONS.map((v) => ({ value: v, label: STATUS_LABELS[v] })),
-    typeIcons: TYPE_ICONS,
-    amenityOptions: Object.entries(AMENITY_LABELS).map(([value, label]) => ({ value, label })),
-    init() {
-      window.addEventListener('set-filters', (e) => {
-        this.filters = { ...defaultFilters(), ...(e.detail || {}) };
-        this.apply();
-      });
-      this.apply();
-    },
-    apply() { applyFilters(this.filters); },
-    toggleIn(key, value) {
-      const list = this.filters[key];
-      this.filters[key] = list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
-      this.apply();
-    },
-    hasFilters() { return JSON.stringify(cleanFilters(this.filters)) !== JSON.stringify(defaultFilters()); },
-    reset() {
-      this.filters = defaultFilters();
-      this.apply();
-    }
-  };
+// UI dos filtros em JS puro. Antes era Alpine, que avalia expressões com eval e obrigava
+// 'unsafe-eval' na CSP. O filtro em si roda em applyFilters(); aqui só estado + botões + campos.
+const COUNT_OPTIONS = (allLabel) => [['', allLabel], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4+']];
+const FILTER_GROUPS = {
+  dealType: { kind: 'single', options: [['ambos', 'Ambos'], ['venda', 'Comprar'], ['aluguel', 'Alugar']] },
+  unitTypes: { kind: 'toggle', className: 'type-btn', icons: true, options: UNIT_TYPES.map((v) => [v, UNIT_TYPE_LABELS[v]]) },
+  status: { kind: 'toggle', className: 'chip', options: STATUS_OPTIONS.map((v) => [v, STATUS_LABELS[v]]) },
+  roomsMin: { kind: 'count', className: 'chip', options: COUNT_OPTIONS('Todos') },
+  bathroomsMin: { kind: 'count', className: 'chip', options: COUNT_OPTIONS('Todos') },
+  parkingMin: { kind: 'count', className: 'chip', options: COUNT_OPTIONS('Todas') },
+  furnished: { kind: 'single', options: [['qualquer', 'Qualquer'], ['sim', 'Sim'], ['não', 'Não'], ['parcial', 'Parcial']] },
+  petsAllowed: { kind: 'single', options: [['qualquer', 'Qualquer'], ['true', 'Sim'], ['false', 'Não']] },
+  amenities: { kind: 'toggle', className: 'chip', options: Object.entries(AMENITY_LABELS) }
+};
+
+let filterState = defaultFilters();
+
+// valor do botão (sempre string no data-attribute) -> valor do estado
+function filterValueFromRaw(kind, raw) {
+  if (kind === 'count') return raw === '' ? null : Number(raw);
+  return raw;
+}
+
+function isFilterOptionActive(state, key, raw) {
+  const group = FILTER_GROUPS[key];
+  if (!group) return false;
+  if (group.kind === 'toggle') return Array.isArray(state[key]) && state[key].includes(raw);
+  return (state[key] ?? null) === filterValueFromRaw(group.kind, raw);
+}
+
+// estado novo a partir de um clique (não muta o anterior)
+function nextFilterState(state, key, raw) {
+  const group = FILTER_GROUPS[key];
+  if (!group) return state;
+  if (group.kind === 'toggle') {
+    const list = Array.isArray(state[key]) ? state[key] : [];
+    return { ...state, [key]: list.includes(raw) ? list.filter((v) => v !== raw) : [...list, raw] };
+  }
+  return { ...state, [key]: filterValueFromRaw(group.kind, raw) };
+}
+
+function hasActiveFilters(state) {
+  return JSON.stringify(cleanFilters(state)) !== JSON.stringify(defaultFilters());
+}
+
+(function selfCheckFilterUi() {
+  const d = defaultFilters();
+  console.assert(isFilterOptionActive(d, 'roomsMin', '') && !isFilterOptionActive(d, 'roomsMin', '2'), 'ASSERT FAIL: "Todos" deveria vir ativo');
+  const s1 = nextFilterState(d, 'roomsMin', '3');
+  console.assert(s1.roomsMin === 3 && d.roomsMin === null, 'ASSERT FAIL: nextFilterState count (sem mutar)');
+  const s2 = nextFilterState(nextFilterState(d, 'status', 'vendido'), 'status', 'alugado');
+  console.assert(s2.status.join() === 'vendido,alugado' && nextFilterState(s2, 'status', 'vendido').status.join() === 'alugado', 'ASSERT FAIL: nextFilterState toggle');
+  console.assert(isFilterOptionActive(nextFilterState(d, 'petsAllowed', 'false'), 'petsAllowed', 'false'), 'ASSERT FAIL: single');
+  console.assert(!hasActiveFilters({ ...d, priceMax: '', query: '  ' }) && hasActiveFilters(s1), 'ASSERT FAIL: hasActiveFilters');
+  console.log('[self-check] UI de filtros OK');
+})();
+
+function renderFilterControls() {
+  document.querySelectorAll('[data-filter-group]').forEach((wrap) => {
+    const key = wrap.dataset.filterGroup;
+    const group = FILTER_GROUPS[key];
+    if (!group) return;
+    wrap.innerHTML = group.options.map(([raw, label]) => {
+      const cls = group.className ? ` class="${group.className}"` : '';
+      const inner = group.icons
+        ? `<span aria-hidden="true">${TYPE_ICONS[raw] || ''}</span><span>${escapeHtml(label)}</span>`
+        : escapeHtml(label);
+      return `<button type="button"${cls} data-filter-key="${escapeHtml(key)}" data-filter-value="${escapeHtml(raw)}" aria-pressed="false">${inner}</button>`;
+    }).join('');
+  });
+}
+
+function syncFilterUi() {
+  document.querySelectorAll('[data-filter-key]').forEach((btn) => {
+    const active = isFilterOptionActive(filterState, btn.dataset.filterKey, btn.dataset.filterValue);
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+  document.querySelectorAll('[data-filter-input]').forEach((input) => {
+    const value = filterState[input.dataset.filterInput];
+    const want = value == null ? '' : String(value);
+    if (input.value !== want) input.value = want; // estado veio do próprio campo: igual, não mexe no cursor
+  });
+  $('btnResetFilters').hidden = !hasActiveFilters(filterState);
+  const advCount = advancedFiltersActiveCount(filterState);
+  $('advCount').hidden = advCount === 0;
+  $('advCount').textContent = String(advCount);
+}
+
+function commitFilters() {
+  syncFilterUi();
+  applyFilters(filterState);
+}
+
+// usado pelos KPIs do painel e pelos botões "Limpar"
+function setFilters(partial = {}) {
+  filterState = { ...defaultFilters(), ...partial };
+  commitFilters();
+}
+
+function initFilterUi() {
+  renderFilterControls();
+  $('filterPanel').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-filter-key]');
+    if (!btn) return;
+    filterState = nextFilterState(filterState, btn.dataset.filterKey, btn.dataset.filterValue);
+    commitFilters();
+  });
+  document.addEventListener('input', (e) => {
+    const input = e.target.closest && e.target.closest('[data-filter-input]');
+    if (!input) return;
+    filterState = { ...filterState, [input.dataset.filterInput]: input.value };
+    commitFilters();
+  });
+  syncFilterUi();
 }
 
 // Filtros que ficam atrás de "Mais filtros"; o badge no <summary> evita filtro oculto ativo sem aviso.
@@ -2293,16 +2381,11 @@ const ACTIONS = {
   'toggle-desc': (el) => toggleDetailDescription(el),
   'sales-period': (el) => { dashSalesPeriodDays = Number(el.dataset.days) || 30; renderSalesCard(); },
   kpi: (el) => {
-    const detail = el.dataset.status ? { status: [el.dataset.status] } : {};
-    window.dispatchEvent(new CustomEvent('set-filters', { detail }));
-    if (!window.Alpine) applyFilters({ ...defaultFilters(), ...detail });
+    setFilters(el.dataset.status ? { status: [el.dataset.status] } : {});
     navigate('#/mapa');
     setListHidden(false);
   },
-  'reset-filters': () => {
-    window.dispatchEvent(new CustomEvent('set-filters', { detail: {} }));
-    if (!window.Alpine) applyFilters(defaultFilters());
-  },
+  'reset-filters': () => setFilters({}),
   'start-add': () => startAddMode()
 };
 
@@ -2450,13 +2533,14 @@ function showLoadError(err) {
 }
 
 /* === SECTION: BOOT === */
-// roda já: o script fica no fim do <body>, depois do Leaflet e antes do Alpine (defer)
+// roda já: o script fica no fim do <body>, depois do Leaflet
 (function boot() {
   initMap();
   initPoiLayers();
   renderAmenityLegend();
   bindUi();
   initActions();
+  initFilterUi();
   applyLayoutPrefs();
   syncPoiLayers();
   if (map.getZoom() < POI_MIN_ZOOM) setPoiStatus('zoom'); else fetchAndRenderPois();
@@ -2464,7 +2548,7 @@ function showLoadError(err) {
   window.addEventListener('popstate', onHashChange); // entradas criadas por pushState
   renderRoute();
   renderDashboard();
-  applyFilters(lastFilters);
+  applyFilters(filterState);
   loadAllProperties()
     .then(() => {
       appState.loaded = true;

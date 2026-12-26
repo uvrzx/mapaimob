@@ -178,7 +178,9 @@ suítes, área, mobiliado, pet, bairro, corretor, amenidades do condomínio)
 fica num `<details>` "Mais filtros", fechado por padrão, com badge no
 `<summary>` contando filtros avançados ativos
 (`advancedFiltersActiveCount`). Cabeçalho "Filtros / Limpar" é sticky no
-topo da sidebar.
+topo da sidebar. Botões dos grupos saem de `FILTER_GROUPS` em `app.js`
+(`renderFilterControls`); campos usam `data-filter-input="<chave>"`. Estado
+único em `filterState`; `setFilters()` serve KPIs e "Limpar".
 
 ## Forma e microcopy
 
@@ -200,7 +202,7 @@ interativo (`:focus-visible`), inclusive campos do financiamento (antes
 `aria-invalid="true"` e contorno `--warn-text`.
 
 "Limpar" (filtros) é botão sólido (raio 10px) e só aparece quando há filtro ativo
-(`hasFilters()`); ao clicar zera os filtros e some.
+(`hasActiveFilters()`); ao clicar zera os filtros e some.
 
 ## Separação de seções
 
@@ -273,7 +275,7 @@ formulário > modo marcar > gaveta; `/` foca a busca;
 ## Arquivos e segurança
 
 - `mapa-imoveis/index.html`: só marcação e CSS. Lógica em `app.js`
-  (script clássico, carrega depois do Leaflet e antes do Alpine).
+  (script clássico, carrega depois do Leaflet; sem outro framework).
 - `mapa-imoveis/financiamento.html` + `financiamento.js`: mesma regra.
 - Sem `onclick` inline: ações via `data-action` + delegação (`ACTIONS`).
 - Todo dado de registro que entra em `innerHTML` passa por `escapeHtml()`.
@@ -283,6 +285,7 @@ formulário > modo marcar > gaveta; `/` foca a busca;
 - CDN com versão fixa e `integrity` (SRI). Cabeçalhos em `vercel.json`:
   CSP, `nosniff`, `Referrer-Policy`, `X-Frame-Options SAMEORIGIN`,
   `Permissions-Policy`. Domínio novo (tiles, API) precisa entrar na CSP.
-  `script-src` mantém `'unsafe-eval'` porque o build CDN do Alpine avalia as
-  expressões (`x-model`, `@input`); tirar exige trocar por `@alpinejs/csp`.
+  `script-src` sem `'unsafe-eval'`: o painel de filtros era Alpine (avalia
+  expressões com eval) e virou JS puro em `app.js`. Não reintroduzir lib que
+  precise de eval.
 - Mapa ↔ financiamento por `postMessage` só com `location.origin`.
