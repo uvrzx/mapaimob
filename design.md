@@ -188,7 +188,10 @@ corpo   [FILTROS (gaveta <900)] | [cartão do mapa: contagem · Unidade/Condomí
 
 - **Hero** só na tela do mapa e só em telas ≥1100px de largura e ≥760px de
   altura. Com ele visível, `#mapView` rola: o hero sai de cena e filtros +
-  mapa ocupam a altura toda (`.map-layout` com `height: 100%`).
+  mapa ocupam a altura toda (`.map-layout` com `height: 100%`). Botão
+  "Ocultar" (`#btnHideHero`, canto superior direito, creme) esconde o hero
+  (`#mapView.no-hero`) e grava `prefs.heroHidden`; o toast oferece "Mostrar de
+  novo". O foco vai pra `#contentPanel`, já que o botão some.
 - **Cartão do mapa**: barra superior escura com `#resultCount`, seletor
   Unidade/Condomínio, "Filtrar" (ícone de controles; recolhe a lateral no
   desktop e abre a gaveta abaixo de 900px) e "Mostrar lista". O mapa claro
