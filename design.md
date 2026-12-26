@@ -206,6 +206,10 @@ corpo   [FILTROS (gaveta <900)] | [cartão do mapa: contagem · Unidade/Condomí
   que aparece ao clicar. Clique liga/desliga o filtro só daquele status
   (`aria-pressed`, borda laranja quando ativo) e mantém os outros filtros.
   Aparecem a partir de 900×700; ilustração some abaixo de 1200px.
+  O card é container (`container-type: inline-size`): com até 200px de
+  largura a ilustração encolhe (40% × 76%, presa embaixo) e o rótulo cai pra
+  12px; com até 150px, 36% × 72%. Assim o desenho nunca passa por cima do
+  rótulo (celular de 320px, Painel em 3 colunas, cards do mapa em 1200px).
 - Painel de vendas reaproveita o mesmo card (`.kpi-card.dash-kpi`); lá o
   clique abre o mapa filtrado por aquele status, com a lista visível.
 
