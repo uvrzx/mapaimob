@@ -654,6 +654,11 @@ function initialMapView() {
 function initMap() {
   const [center, zoom] = initialMapView();
   map = L.map('map', { zoomControl: false }).setView(center, zoom);
+  // popup nunca mais alto que o mapa (celular baixo: botões ficavam fora da tela); sobra rola por dentro
+  map.on('popupopen', (e) => {
+    const maxHeight = Math.max(160, map.getSize().y - 110);
+    if (e.popup.options.maxHeight !== maxHeight) { e.popup.options.maxHeight = maxHeight; e.popup.update(); }
+  });
   L.control.zoom({ position: 'bottomright', zoomInTitle: 'Aproximar', zoomOutTitle: 'Afastar' }).addTo(map);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
@@ -1920,6 +1925,8 @@ async function savePropertyForm(event) {
 /* === SECTION: ADD MODE === */
 function setAddMode(on) {
   appState.addMode = on;
+  if (on) map.closePopup(); // popup aberto engolia o toque que marca o ponto
+  $('mapWrap').classList.toggle('adding', on);
   $('btnAddProperty').classList.toggle('active', on);
   $('btnAddProperty').setAttribute('aria-pressed', String(on));
   $('map').classList.toggle('add-mode', on);
@@ -2457,6 +2464,12 @@ function bindUi() {
   $('btnAddCancel').addEventListener('click', () => setAddMode(false));
   $('btnAddByAddress').addEventListener('click', () => { setAddMode(false); openPropertyForm(null, null); });
   $('quickSearch').addEventListener('input', () => { if (currentRoute.view !== 'mapa') navigate('#/mapa'); });
+  // placeholder longo cortava no celular ("Buscar ende"); aria-label segue descrevendo o campo
+  const searchPlaceholder = $('quickSearch').placeholder;
+  const narrowScreen = window.matchMedia('(max-width: 599px)');
+  const syncSearchPlaceholder = () => { $('quickSearch').placeholder = narrowScreen.matches ? 'Buscar' : searchPlaceholder; };
+  narrowScreen.addEventListener('change', syncSearchPlaceholder);
+  syncSearchPlaceholder();
   $('btnExport').addEventListener('click', exportBackup);
   $('btnImport').addEventListener('click', () => $('importFileInput').click());
   $('importFileInput').addEventListener('change', (e) => {
