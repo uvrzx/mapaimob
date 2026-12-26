@@ -272,6 +272,16 @@ Link "Pular para o mapa" (primeiro Tab); filtros em `role="group"` com rótulo e
 formulário > modo marcar > gaveta; `/` foca a busca;
 `prefers-reduced-motion` zera animações e transições.
 
+Celular (testado em 320, 390 e 412px): em `pointer: coarse` todo controle tem
+pelo menos 36px de altura (chips, segmentos, abas, botões do topo 40px);
+textos de instrução dizem "Toque" (`.txt-coarse`) em vez de "Clique"
+(`.txt-fine`). Popup do mapa nunca passa da altura do mapa (`maxHeight` no
+`popupopen`, rola por dentro) e esconde o zoom enquanto aberto (pinça segue).
+Modo marcar fecha popup aberto e esconde a legenda de amenidades. Abaixo de
+600px a aba vira "Painel" e a busca mostra só "Buscar". Financiamento abaixo
+de 480px: campos em 1 coluna; modo Apresentar com valores em `clamp()` que
+cabem em 320px.
+
 ## Arquivos e segurança
 
 - `mapa-imoveis/index.html`: só marcação e CSS. Lógica em `app.js`

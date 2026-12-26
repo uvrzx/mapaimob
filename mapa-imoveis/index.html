@@ -527,10 +527,35 @@
   #contentPanel:focus { outline: none; }
   .load-error { background: var(--warn-bg); color: var(--warn-text); padding: 10px 20px; text-align: center; font-size: 11px; position: fixed; top: 0; left: 0; right: 0; z-index: var(--z-toast); }
   @media (max-width: 599px) {
-    .add-hint { left: 14px; right: 14px; transform: none; bottom: 14px; padding-left: 12px; }
-    .add-hint span { white-space: normal; }
+    .add-hint { left: 14px; right: 14px; transform: none; bottom: 14px; padding: 10px; flex-wrap: wrap; }
+    .add-hint > span { white-space: normal; flex: 1 0 100%; padding: 0 4px 2px; }
+    .add-hint button { flex: 1; }
+    .tab-long { display: none; }
+    #propertyForm { width: 100%; }
+    .dash-card-head .dash-period { width: 100%; }
+    .dash-period button { padding: 6px 4px; }
+    .property-popup-photo, .condo-popup-photo { height: 96px; }
+    #map:has(.leaflet-popup) .leaflet-control-zoom { display: none; } /* zoom cobria o canto do popup; pinça continua */
     .toaster { bottom: 12px; width: calc(100vw - 24px); }
     .toast { width: 100%; }
+  }
+  /* modo adicionar: a legenda de amenidades sai do caminho da faixa de instrução */
+  #mapWrap.adding #amenityBox { display: none; }
+  .txt-coarse { display: none; }
+  /* telas de toque: alvos de pelo menos ~36px (antes 24-28px) */
+  @media (pointer: coarse) {
+    .txt-fine { display: none; }
+    .txt-coarse { display: inline; }
+    .chip, .seg-group button, .type-btn, .reset-link, #filterPanel input, #filterPanel select,
+    details.adv > summary, #btnToggleList, #btnAmenityToggle, .add-hint button { min-height: 36px; }
+    #filterPanel .stepper-group .chip { min-width: 40px; }
+    #mapHud .seg-group button, #btnHudFilter { min-height: 34px; }
+    .hdr-actions button { min-width: 40px; min-height: 40px; }
+    .view-tab { min-height: 36px; }
+    .drawer-close { width: 40px; height: 40px; padding: 0; margin-right: -8px; }
+    .toast-close { width: 36px; height: 36px; }
+    .leaflet-touch .leaflet-bar a { width: 36px; height: 36px; line-height: 36px; }
+    .leaflet-container a.leaflet-popup-close-button { width: 36px; height: 36px; font-size: 22px; line-height: 36px; }
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
@@ -544,7 +569,7 @@
     <h1><span class="brand-mark" aria-hidden="true">B</span><span class="h1-text">Bailiot MDI</span></h1>
     <nav class="view-tabs" aria-label="Telas">
       <button type="button" id="tabMap" class="view-tab active" aria-current="page">Mapa</button>
-      <button type="button" id="tabDashboard" class="view-tab">Painel de vendas</button>
+      <button type="button" id="tabDashboard" class="view-tab">Painel<span class="tab-long"> de vendas</span></button>
       <button type="button" id="tabFinancing" class="view-tab">Financiamento</button>
     </nav>
     <input id="quickSearch" class="quick-search" type="search" placeholder="Buscar endereço, bairro, apelido ou corretor  ( / )" aria-label="Buscar imóveis" autocomplete="off" data-filter-input="query">
@@ -671,7 +696,7 @@
       <button type="button" id="btnHudFilter" aria-controls="sidebar" aria-expanded="true">Filtrar</button>
     </div>
     <div id="addHint" class="add-hint" role="status" hidden>
-      <span>Clique no mapa onde fica o imóvel.</span>
+      <span><span class="txt-fine">Clique</span><span class="txt-coarse">Toque</span> no mapa onde fica o imóvel.</span>
       <button type="button" id="btnAddByAddress" class="ghost">Usar endereço</button>
       <button type="button" id="btnAddCancel" class="ghost">Cancelar</button>
     </div>

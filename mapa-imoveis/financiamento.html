@@ -50,11 +50,11 @@
   header .vi-top { text-align: right; }
   header .vi-top .lbl { font-size: 9.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
   header .vi-top .val { font-size: 18.5px; font-weight: 700; color: var(--accent-text); font-family: var(--sans); font-variant-numeric: normal; }
-  header button {
+  header button, .present button {
     background: var(--accent); color: var(--on-accent); border: 0; padding: 9px 16px;
     border-radius: 12px; font-weight: 700; cursor: pointer; font-size: 12px;
   }
-  header button.ghost { background: var(--panel-2); color: var(--text); border: 0; border-radius: 12px; font-weight: 600; }
+  header button.ghost, .present button.ghost { background: var(--panel-2); color: var(--text); border: 0; border-radius: 12px; font-weight: 600; }
 
   /* ---- Layout principal: inputs à esquerda, resultado vivo à direita ---- */
   .layout { display: grid; grid-template-columns: minmax(0,1fr) 380px; gap: 24px; padding: 24px 0 8px; align-items: start; }
@@ -74,6 +74,7 @@
     display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:700; }
   .block-body { padding: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
   .block-body.one { grid-template-columns: 1fr; }
+  @media (max-width: 480px) { .block-body { grid-template-columns: minmax(0, 1fr); } } /* 320px: valor cortava ("850.000,0") */
 
   .field { display: flex; flex-direction: column; gap: 5px; }
   .field label { font-size: 10px; color: var(--muted); }
@@ -125,21 +126,27 @@
   .present .close { position: fixed; top: 20px; right: 24px; }
   .present-head { text-align: center; margin-bottom: 32px; }
   .present-head .cli { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 2px; }
-  .present-head .vi { font-size: clamp(40px, 6vw, 72px); font-weight: 700; color: var(--accent-text); font-family: var(--sans); font-variant-numeric: normal; line-height: 1.1; }
+  .present-head .vi { font-size: clamp(24px, 8vw, 72px); overflow-wrap: anywhere; font-weight: 700; color: var(--accent-text); font-family: var(--sans); font-variant-numeric: normal; line-height: 1.1; }
   .present-head .vi-lbl { font-size: 12px; color: var(--muted); }
-  .present-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; max-width: 1100px; margin: 0 auto; }
+  .present-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 20px; max-width: 1100px; margin: 0 auto; }
   .pcard { background: var(--panel); border: 0; border-radius: 20px; padding: 24px; }
   .pcard h4 { margin: 0 0 16px; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); }
   .pcard .line { display: flex; justify-content: space-between; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--line); }
   .pcard .line:last-child { border-bottom: 0; }
   .pcard .line .k { color: var(--muted); font-size: 13px; }
   .pcard .line .v { font-size: 17px; font-weight: 700; font-family: var(--sans); font-variant-numeric: normal; }
-  .pcard .headline { font-size: clamp(28px, 4vw, 44px); font-weight: 700; font-family: var(--sans); font-variant-numeric: normal; text-align: center; margin: 8px 0; }
+  .pcard .headline { font-size: clamp(22px, 7vw, 44px); overflow-wrap: anywhere; font-weight: 700; font-family: var(--sans); font-variant-numeric: normal; text-align: center; margin: 8px 0; }
   .pcard .headline small { display:block; font-size: 12px; color: var(--muted); font-weight: 600; font-family: var(--sans); letter-spacing: 1px; text-transform: uppercase; }
   .present-foot { max-width: 1100px; margin: 28px auto 0; display: flex; justify-content: space-between; align-items: center;
     padding: 20px 24px; background: var(--panel-2); border: 0; border-radius: 16px; }
   .present-foot .k { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
-  .present-foot .v { font-size: clamp(28px, 4vw, 40px); font-weight: 700; font-family: var(--sans); font-variant-numeric: normal; color: var(--accent-text); }
+  .present-foot .v { font-size: clamp(22px, 7vw, 40px); overflow-wrap: anywhere; font-weight: 700; font-family: var(--sans); font-variant-numeric: normal; color: var(--accent-text); }
+  @media (max-width: 480px) {
+    .present { padding: 64px 16px 24px; }
+    .present .close { top: 14px; right: 16px; }
+    .pcard { padding: 18px; }
+    .present-foot { flex-wrap: wrap; gap: 4px 12px; padding: 16px; }
+  }
 
   @media print {
     header, .layout, .present .close { display: none !important; }
