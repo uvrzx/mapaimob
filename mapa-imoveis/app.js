@@ -2574,10 +2574,19 @@ function setHeroHidden(hidden, { persist = true } = {}) {
   if (map) map.invalidateSize();
 }
 
+function showHero() {
+  setHeroHidden(false);
+  $('mapView').scrollTop = 0;
+  $('btnHideHero').focus({ preventScroll: true });
+}
+
 function hideHero() {
   setHeroHidden(true);
-  $('contentPanel').focus({ preventScroll: true }); // o botão sumiu: foco não pode ficar no vazio
-  toast('Apresentação oculta.', { action: { label: 'Mostrar de novo', onClick: () => setHeroHidden(false) } });
+  // o botão "Ocultar" sumiu: foco passa pro botão fixo "Apresentação" (ou pro painel, se ele não couber na tela)
+  const showBtn = $('btnShowHero');
+  if (showBtn.offsetParent) showBtn.focus({ preventScroll: true });
+  else $('contentPanel').focus({ preventScroll: true });
+  toast('Apresentação oculta.', { action: { label: 'Mostrar de novo', onClick: showHero } });
 }
 
 function applyLayoutPrefs() {
@@ -2739,6 +2748,7 @@ function bindUi() {
   $('btnDrawerClose').addEventListener('click', () => setDrawer(false));
   $('btnCollapseSidebar').addEventListener('click', () => setSidebarCollapsed(!$('sidebar').classList.contains('collapsed')));
   $('btnHideHero').addEventListener('click', hideHero);
+  $('btnShowHero').addEventListener('click', showHero);
   $('btnToggleList').addEventListener('click', () => setListHidden(!$('listPanel').classList.contains('hidden'), { persist: !narrowMq.matches }));
   $('mapModeToggle').addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-mode]');

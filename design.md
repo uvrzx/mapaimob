@@ -191,7 +191,10 @@ corpo   [FILTROS (gaveta <900)] | [cartão do mapa: contagem · Unidade/Condomí
   mapa ocupam a altura toda (`.map-layout` com `height: 100%`). Botão
   "Ocultar" (`#btnHideHero`, canto superior direito, creme) esconde o hero
   (`#mapView.no-hero`) e grava `prefs.heroHidden`; o toast oferece "Mostrar de
-  novo". O foco vai pra `#contentPanel`, já que o botão some.
+  novo". Com o hero oculto, aparece na barra do mapa o botão fixo
+  "Apresentação" (`#btnShowHero`, depois de "Mostrar lista"; só ícone abaixo de
+  1360px), que traz o hero de volta e rola pro topo. O foco troca entre os dois
+  botões; se "Apresentação" não couber na tela, vai pra `#contentPanel`.
 - **Cartão do mapa**: barra superior escura com `#resultCount`, seletor
   Unidade/Condomínio, "Filtrar" (ícone de controles; recolhe a lateral no
   desktop e abre a gaveta abaixo de 900px) e "Mostrar lista". O mapa claro
