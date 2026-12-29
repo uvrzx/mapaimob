@@ -1,6 +1,7 @@
 # Design System — Mapa de Imóveis (Bailiot MDI)
 
-Fonte única de verdade pro design system do app `mapa-imoveis`. Valores
+Fonte única de verdade pro design system do app `mapa-imoveis` (web) e do
+programa Windows (`programa/`), que usam a mesma tela. Valores
 copiados do `:root` e dos contextos de `mapa-imoveis/index.html`, que seguem
 o brand kit Bailiot MDI. `financiamento.html` usa os mesmos valores do
 contexto escuro; nunca aproximar.
@@ -9,20 +10,20 @@ contexto escuro; nunca aproximar.
 
 Brand kit Bailiot MDI: azul-noite como base, laranja brasa como único acento,
 areia e creme como superfícies claras, traço fino (ícones outline, arcos,
-linhas). Ilustração-assinatura: a ponte Hercílio Luz com sol laranja, círculo
-azul-ardósia e arcos finos (`.hero-art`, SVG inline no hero do mapa).
+linhas). Arte-assinatura: a ponte Hercílio Luz com sol laranja, morro, cidade e arcos,
+em papel texturizado. Ela e as fotos dos cards saíram do próprio mockup do
+brand kit (ampliadas) e ficam em `mapa-imoveis/arte/` (`hero.webp`,
+`card-*.webp`, com a borda esquerda transparente pra fundir no papel).
 
-Logo: "B" geométrico em traço laranja (`.brand-mark`, SVG) + "BAILIOT MDI" em
-Montserrat 800. Favicon: quadrado laranja arredondado com o B em creme.
-`theme-color` = `#0D1B2A`.
+Logo: "B" em dois traços com a fenda no meio (`.brand-mark`, SVG) + "BAILIOT
+MDI" em Montserrat 700. Ícone: `arte/icone.svg` (B creme em quadrado laranja);
+`programa/recursos/icon.png` é ele em 512px. `theme-color` = `#0D1B2A`.
 
 ## Fontes
 
 Montserrat nos títulos e números de destaque, Inter no texto e na interface:
 
-```html
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300..700&family=Montserrat:wght@500..800&display=swap" rel="stylesheet">
-```
+Servidas de `vendor/fontes.css` (woff2 no próprio site): abrem sem internet.
 
 ```css
 --display: 'Montserrat', system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -54,7 +55,8 @@ Montserrat nos títulos e números de destaque, Inter no texto e na interface:
 --cream: #F5F2EB;      /* Superfície */
 --paper: #FBF8F2;      /* popup, cartão claro */
 --stone: #8A8276;      /* Neutra (nunca texto pequeno: 3.4:1 no creme) */
---land: #EFE6D6;       /* terra do mapa, fundo do hero */
+--land: #EADFD0;       /* fundo do mapa antes de carregar */
+--hero-paper: #F0E4D6; /* papel do hero e dos cards, sob o grão --grain */
 ```
 
 ### Semânticos: contexto escuro (padrão: header, filtros, cartão do mapa, painel, detalhe, formulário)
@@ -123,13 +125,15 @@ farmácias `#3E9A62`, restaurantes `#9B6FA8`, parques `#5E9C8F`.
 ## Mapa base vetorial
 
 `mapa-estilo.js` define `MAP_STYLE` (estilo MapLibre, esquema OpenMapTiles,
-tiles da OpenFreeMap). Terra `#EFE6D6`, água `#25425B`, parques sálvia,
-prédios areia a partir do zoom 13, vias locais creme com contorno, vias
-principais em laranja (terciária `#F3D8BC` → tronco `#D45A2A`), rótulos
-Noto Sans em azul-noite com halo creme, cidades em caixa alta espaçada.
+tiles da OpenFreeMap). Terra `#E8DDCD`, água `#284860`, parques e mata em
+sálvia, prédios areia a partir do zoom 13, vias locais creme. Vias principais
+em duas famílias, com contorno mais escuro: laranja (tronco `#E27A44`, primária
+`#E88A4B`) e dourado (secundária `#EDBE6F`, terciária `#F2D7A4`). Rótulos em
+Noto Sans azul-noite.
 
 Renderização: MapLibre GL JS 5.24.2 dentro do Leaflet via
-`@maplibre/maplibre-gl-leaflet` 0.1.4 (os dois com SRI). Leaflet continua
+`@maplibre/maplibre-gl-leaflet` 0.1.4, embutidos em
+`mapa-imoveis/vendor/`. Leaflet continua
 dono de pinos, popups, POIs e controles.
 
 Fallback: sem WebGL, sem MapLibre carregado, ou se nenhum tile vetorial
@@ -160,13 +164,15 @@ gaveta, toast); no escuro a separação é tonal + borda `--line`.
 
 | Tipo | Uso | Visual |
 | --- | --- | --- |
-| Primário | Adicionar imóvel, Salvar, Ver detalhes, Apresentar | `--accent` + `--on-accent`, peso 600; hover `--accent-hover` |
-| Secundário (`.ghost`, `.tool-btn`) | Exportar, Importar, Filtrar, Mostrar lista, Cancelar | transparente + borda 1px `--control-line` + `--text`; hover `--hover-tint` |
+| Primário | Salvar, Ver detalhes, Apresentar | `--accent` + `--on-accent`, peso 600; hover `--accent-hover` |
+| Secundário (`.ghost`, `.tool-btn`) | Adicionar imóvel, Filtrar, Mostrar lista, Cancelar | transparente (`.tool-btn`: `--slate`, em pílula) + borda 1px `--control-line` + `--text`; hover `--hover-tint` |
 | Terciário (`.reset-link`, `.link-btn`) | Limpar filtros, Descartar | texto `--accent-text`, sem borda; hover `--accent-tint` |
 
 `#btnAddProperty.active` (modo marcar no mapa) usa `--ok-fg` + branco: sinaliza
-ação em andamento, não seleção. Botões do header têm 40px de altura; abaixo de
-1360px Exportar/Importar viram só ícone; abaixo de 600px o Adicionar também.
+ação em andamento, não seleção. No header o único preenchido é a aba ativa;
+por isso "Adicionar imóvel" é contornado (no celular vira só "+", laranja).
+Exportar, Importar e "Abrir pasta dos dados" ficam no menu do avatar "B"
+(`#userMenu`, `popover`).
 
 ## Seleção (chips, abas, segmentos, tipos)
 
@@ -179,45 +185,52 @@ embaixo.
 ## Layout da tela do mapa
 
 ```
-header  [B BAILIOT MDI] [Mapa|Painel de vendas|Financiamento] [🔍 busca] [Exportar][Importar][+ Adicionar imóvel]
-hero    eyebrow · título · subtítulo                     ilustração da ponte (≥1100×760)
-corpo   [FILTROS (gaveta <900)] | [cartão do mapa: contagem · Unidade/Condomínio · Filtrar · Mostrar lista]
-                                  [mapa (+ lista à esquerda quando aberta)]
-                                  [5 cards: Imóveis no mapa · Disponíveis · Reservados · Vendidos · Alugados]
+header  [B BAILIOT MDI] [Imóveis|Mapa|Financeiro|Relatórios] [busca] [+ Adicionar imóvel] [B ▾]
+hero    eyebrow · título · subtítulo                          arte da ponte (≥1100×760)
+corpo   EXPLORAR (Mapa, Painel de vendas, Financiamento)  | [cartão do mapa]
+        FILTROS (gaveta <900)                             | [5 cards de resumo]
 ```
 
+- **Tudo em uma tela**: a página não rola. Hero, menu, filtros, mapa e cards
+  cabem de 1440×900 pra cima; abaixo de 980px de altura a lateral usa medidas
+  mais apertadas, e em janela menor só ela rola. O estado da tela fica em
+  `#shell[data-view]`.
+- **Lateral** (`#sidebar`): "Explorar" aparece em todas as telas (≥900px); os
+  filtros, em Mapa e Imóveis. Item ativo em degradê laranja.
 - **Hero** só na tela do mapa e só em telas ≥1100px de largura e ≥760px de
-  altura. Com ele visível, `#mapView` rola: o hero sai de cena e filtros +
-  mapa ocupam a altura toda (`.map-layout` com `height: 100%`). Botão
-  "Ocultar" (`#btnHideHero`, canto superior direito, creme) esconde o hero
-  (`#mapView.no-hero`) e grava `prefs.heroHidden`; o toast oferece "Mostrar de
-  novo". Com o hero oculto, aparece na barra do mapa o botão fixo
-  "Apresentação" (`#btnShowHero`, depois de "Mostrar lista"; só ícone abaixo de
-  1360px), que traz o hero de volta e rola pro topo. O foco troca entre os dois
-  botões; se "Apresentação" não couber na tela, vai pra `#contentPanel`.
+  altura; altura de 26vh. "Ocultar" (`#btnHideHero`) aparece ao passar o
+  mouse, esconde (`#shell.no-hero`) e grava `prefs.heroHidden`; o toast oferece
+  "Mostrar de novo". Com o hero oculto, a barra do mapa ganha o botão fixo
+  "Apresentação" (`#btnShowHero`; só ícone abaixo de 1360px). O foco troca
+  entre os dois botões.
+- **Imóveis** (`#/imoveis`): o mesmo cartão e os mesmos filtros, com os imóveis
+  em grade no lugar do mapa; clicar abre a página do imóvel.
 - **Cartão do mapa**: barra superior escura com `#resultCount`, seletor
   Unidade/Condomínio, "Filtrar" (ícone de controles; recolhe a lateral no
-  desktop e abre a gaveta abaixo de 900px) e "Mostrar lista". O mapa claro
-  fica inset 8px dentro do cartão.
-- **Cards de resumo** (`#mapKpis`): fundo creme, ícone outline na cor do
-  status, número em Montserrat 800, rótulo, ilustração de traço no canto
-  (disco areia, sol na cor do status). O 1º card mostra o que está no mapa;
-  os de status contam dentro dos demais filtros, então o número do card é o
-  que aparece ao clicar. Clique liga/desliga o filtro só daquele status
+  desktop e abre a gaveta abaixo de 900px), "Mostrar lista" e o botão creme de
+  camadas (`#layersSlot`, o controle do Leaflet movido pra barra).
+- **Cards de resumo** (`#mapKpis`): papel texturizado, ícone outline em azul-noite
+ , número em Montserrat 700, rótulo com ponto na cor do pino daquele
+  status, foto à direita (`.kpi-art[data-kind]`). O 1º card mostra o que está no
+  mapa; os de status contam dentro dos demais filtros, então o número do card é
+  o que aparece ao clicar. Clique liga/desliga o filtro só daquele status
   (`aria-pressed`, borda laranja quando ativo) e mantém os outros filtros.
-  Aparecem a partir de 900×700; ilustração some abaixo de 1200px.
-  O card é container (`container-type: inline-size`): com até 200px de
-  largura a ilustração encolhe (40% × 76%, presa embaixo) e o rótulo cai pra
-  12px; com até 150px, 36% × 72%. Assim o desenho nunca passa por cima do
-  rótulo (celular de 320px, Painel em 3 colunas, cards do mapa em 1200px).
+  Aparecem a partir de 900×700. O card é container: a foto encolhe em 215px e
+  165px de largura e, no mapa, some em 150px, pra nunca cobrir o rótulo.
+- **Mapa base** (`mapa-estilo.js`): água azul-ardósia, terra areia, vias
+  principais laranja, secundárias douradas, parques sálvia. Bairros em etiqueta
+  creme (`etiqueta`, desenhada por `addLabelPill`); "FLORIANÓPOLIS SC" fica na
+  água da Baía Norte.
+- **Popup**: a foto encolhe com a altura do mapa (`--map-h`), então os botões
+  aparecem sempre.
 - Painel de vendas reaproveita o mesmo card (`.kpi-card.dash-kpi`); lá o
   clique abre o mapa filtrado por aquele status, com a lista visível.
 
 ## Breakpoints
 
-- **≥ 1200px**: header em 1 linha (marca · abas · busca · ações).
+- **≥ 1200px**: header em 1 linha (marca · abas · busca · ações), 60px.
 - **900–1199px**: header em 2 linhas (marca + abas + ações; busca embaixo),
-  lateral 272px.
+  lateral 292px.
 - **< 900px**: filtros viram gaveta (`min(320px, 88vw)`, backdrop, Esc e "×"
   fecham); lista vira painel sobreposto; legenda de pontos de interesse
   começa recolhida atrás do botão "Pontos de interesse".
@@ -230,9 +243,8 @@ Sem rolagem horizontal da página de 320px a 1920px.
 ## Filtros
 
 `#filterPanel` mostra Negócio, Tipo de imóvel, Status, Preço (Mínimo/Máximo)
-e Quartos (mínimo). O resto fica em "Mais filtros" (`<details>`, fechado) com
-badge contando filtros avançados ativos. Cabeçalho "FILTROS / Limpar" fica
-sticky. Botões saem de `FILTER_GROUPS` (`renderFilterControls`); campos usam
+e Quartos mín. O resto fica em "Mais filtros" (`<details>`, fechado) com
+badge contando filtros avançados ativos. Botões saem de `FILTER_GROUPS` (`renderFilterControls`); campos usam
 `data-filter-input`. Estado único em `filterState`; `setFilters()` serve KPIs
 do painel e "Limpar".
 
@@ -270,8 +282,9 @@ Dentro de `#mapWrap` (`isolation: isolate`) o Leaflet usa a própria pilha
 
 ## Navegação (rotas)
 
-Hash router: `#/mapa` (padrão), `#/painel`, `#/financiamento`,
-`#/imovel/<id>`. Recarregar mantém a tela; voltar do navegador funciona. Aba
+Hash router: `#/mapa` (padrão), `#/imoveis`, `#/painel`, `#/financiamento`,
+`#/imovel/<id>`. No header, "Financeiro" abre o financiamento e "Relatórios",
+o painel de vendas (nomes do mockup). Recarregar mantém a tela; voltar do navegador funciona. Aba
 ativa usa `aria-current="page"` e o pill laranja.
 
 ## Painel de vendas
@@ -321,3 +334,9 @@ todo controle tem ≥36px (abas e botões do topo 40px) e instruções dizem
   `script-src` sem `'unsafe-eval'` (MapLibre não usa eval). Domínio novo
   precisa entrar na CSP.
 - Mapa ↔ financiamento por `postMessage` só com `location.origin`.
+
+## Programa Windows
+
+A mesma tela, com `html.desktop`: o header vira a barra de título (arrasta a
+janela e reserva o espaço dos botões do Windows) e o menu "B" ganha "Abrir
+pasta dos dados". Fechar com cadastro pela metade pergunta antes.

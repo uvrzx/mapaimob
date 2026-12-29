@@ -11,7 +11,7 @@
 
 /* === SECTION: CONFIG === */
 const $ = (id) => document.getElementById(id);
-const MAP_CENTER = [-27.5966, -48.6084];
+const MAP_CENTER = [-27.5950, -48.5760]; // as duas margens, com as pontes no meio
 const MAP_ZOOM = 13;
 const DEFAULT_CITY = 'Florianópolis';
 const MAX_PHOTOS = 20;
@@ -160,9 +160,17 @@ function userError(message) {
   return err;
 }
 
+// no programa Windows a foto salva é um arquivo ({ file, type }), servido em fotos/<arquivo>; na web é sempre Blob
+const desktop = window.mapaDesktop || null;
+const PHOTO_FILE_RE = /^[0-9a-f]{64}\.(jpg|png|webp|gif)$/;
+function isPhotoFile(photo) {
+  return !!desktop && !!photo && !(photo instanceof Blob) && PHOTO_FILE_RE.test(photo.file);
+}
+
 // uma URL por Blob (antes cada render criava URLs novas e nunca revogava: vazamento de memória)
 const blobUrls = new WeakMap();
 function blobUrl(blob) {
+  if (isPhotoFile(blob)) return `fotos/${blob.file}`;
   if (!(blob instanceof Blob)) return null;
   let url = blobUrls.get(blob);
   if (!url) { url = URL.createObjectURL(blob); blobUrls.set(blob, url); }
@@ -209,7 +217,9 @@ function specsHtml(property, keys, { long = false } = {}) {
   console.log('[self-check] Utilitários OK');
 })();
 
-/* === SECTION: INDEXEDDB === */
+/* === SECTION: ARMAZENAMENTO ===
+   Web: IndexedDB. Programa Windows: arquivo no computador, pela ponte window.mapaDesktop (programa/src/dados.js).
+   O resto do app só usa dbPut, dbAdd, dbPutMany, dbGetAll e dbDelete. */
 const DB_NAME = 'mapaImoveisDB';
 const DB_VERSION = 2;
 let dbInstance = null;
@@ -242,14 +252,45 @@ function txDone(tx, value) {
   });
 }
 
+// foto nova vira arquivo antes de o registro ser gravado; foto que já é arquivo passa direto
+async function photosToFiles(record) {
+  const photos = [];
+  for (const photo of record.photos || []) {
+    photos.push(photo instanceof Blob ? await desktop.gravarFoto(photo.type, new Uint8Array(await photo.arrayBuffer())) : photo);
+  }
+  return { ...record, photos };
+}
+
+async function desktopSave(condos, properties, options = {}) {
+  const change = { ...options, condos: [], properties: [] };
+  for (const condo of condos) change.condos.push(await photosToFiles(condo));
+  for (const property of properties) change.properties.push(await photosToFiles(property));
+  return desktop.gravar(change);
+}
+
 async function dbPut(storeName, record) {
+  if (desktop) { await desktopSave(storeName === 'condos' ? [record] : [], storeName === 'properties' ? [record] : []); return record; }
   const db = await dbOpen();
   const tx = db.transaction(storeName, 'readwrite');
   tx.objectStore(storeName).put(record);
   return txDone(tx, record);
 }
 
+// falha se o id já existir: desfazer exclusão não pode passar por cima de um imóvel recriado
+async function dbAdd(property) {
+  if (desktop) return desktopSave([], [property], { soNovos: true });
+  const db = await dbOpen();
+  const tx = db.transaction('properties', 'readwrite');
+  tx.objectStore('properties').add(property);
+  return txDone(tx);
+}
+
 async function dbPutMany(condos, properties, legacy = false) {
+  if (desktop) {
+    if (!legacy) return desktopSave(condos, properties);
+    const [saved] = await dbGetAll();
+    return desktopSave(condos.map((c) => (c.photos.length ? c : { ...c, photos: cleanPhotos(saved.find((old) => old.id === c.id)?.photos) })), properties);
+  }
   const db = await dbOpen();
   const tx = db.transaction(['condos', 'properties'], 'readwrite');
   const store = tx.objectStore('condos');
@@ -279,6 +320,10 @@ async function dbGet(storeName, id) {
 }
 
 async function dbGetAll() {
+  if (desktop) {
+    const { condos, properties } = await desktop.carregar();
+    return [condos, properties];
+  }
   const db = await dbOpen();
   const tx = db.transaction(['condos', 'properties'], 'readonly');
   const condos = tx.objectStore('condos').getAll();
@@ -288,6 +333,7 @@ async function dbGetAll() {
 }
 
 async function dbDelete(storeName, id) {
+  if (desktop) return desktop.gravar({ remover: { [storeName]: [id] } });
   const db = await dbOpen();
   const tx = db.transaction(storeName, 'readwrite');
   tx.objectStore(storeName).delete(id);
@@ -295,6 +341,7 @@ async function dbDelete(storeName, id) {
 }
 
 (async function selfCheckDb() {
+  if (desktop) return; // coberto por programa/testes
   try {
     await dbPut('_selfcheck', { id: '__selfcheck__', value: 42 });
     const read = await dbGet('_selfcheck', '__selfcheck__');
@@ -341,7 +388,7 @@ function cleanTimestamp(value, fallback) {
 }
 
 function cleanPhotos(value) {
-  return Array.isArray(value) ? value.filter((b) => b instanceof Blob) : [];
+  return Array.isArray(value) ? value.filter((b) => b instanceof Blob || isPhotoFile(b)) : [];
 }
 
 function normalizeAddress(raw) {
@@ -651,8 +698,8 @@ function savePrefs(patch) {
 }
 
 /* === SECTION: MAP === */
-// folga para o popup não abrir por baixo do botão de camadas (canto superior direito) nem do zoom (inferior direito)
-const POPUP_OPTIONS = { autoPanPaddingTopLeft: [16, 56], autoPanPaddingBottomRight: [64, 16] };
+// folga para o popup não abrir por baixo do zoom (inferior direito)
+const POPUP_OPTIONS = { autoPanPaddingTopLeft: [16, 16], autoPanPaddingBottomRight: [64, 16] };
 const OSM_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
 const BASE_LAYER_NAMES = { vetorial: 'Mapa Bailiot', osm: 'OpenStreetMap' };
 const VECTOR_LOAD_TIMEOUT_MS = 8000;
@@ -686,10 +733,26 @@ function createVectorBase() {
   }
 }
 
+// etiqueta creme atrás dos nomes de bairro: o meio estica com o texto, os cantos ficam
+function addLabelPill(gl) {
+  const size = 40;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.fillStyle = 'rgba(240, 230, 216, .94)';
+  ctx.beginPath();
+  ctx.roundRect(1, 1, size - 2, size - 2, 14);
+  ctx.fill();
+  const middle = [[16, 24]];
+  gl.addImage('etiqueta', ctx.getImageData(0, 0, size, size), { pixelRatio: 2, stretchX: middle, stretchY: middle, content: [6, 6, 34, 34] });
+}
+
 // se nenhum tile vetorial chegar (servidor fora, rede bloqueada, GPU recusada), troca pelo OSM raster
 function watchVectorBase(vectorLayer, onFail) {
   const gl = vectorLayer.getMaplibreMap && vectorLayer.getMaplibreMap();
   if (!gl) { onFail('sem contexto do MapLibre'); return; }
+  gl.on('styleimagemissing', (e) => { if (e.id === 'etiqueta' && !gl.hasImage('etiqueta')) addLabelPill(gl); });
   let tileSeen = false;
   let failed = false;
   let timer = null;
@@ -723,11 +786,16 @@ function initBaseLayers() {
     ? { [BASE_LAYER_NAMES.vetorial]: vectorLayer, [BASE_LAYER_NAMES.osm]: rasterLayer }
     : { [BASE_LAYER_NAMES.osm]: rasterLayer };
   const control = L.control.layers(bases, { 'Satélite (2016)': satelliteLayer }).addTo(map);
+  $('layersSlot').append(control.getContainer()); // fica na barra do cartão, não em cima do mapa
   const startOnVector = vectorLayer && prefs.baseLayer !== 'osm';
   const fallBack = (reason) => {
     console.warn(`[mapa] vetorial falhou (${reason}); usando OpenStreetMap`);
     control.removeLayer(vectorLayer);
-    if (map.hasLayer(vectorLayer)) { map.removeLayer(vectorLayer); rasterLayer.addTo(map); }
+    if (!map.hasLayer(vectorLayer)) return;
+    rasterLayer.addTo(map);
+    // o plugin pode ter um redesenho agendado para o próximo quadro: para de ouvir o mapa e só sai depois dele
+    map.off(vectorLayer.getEvents(), vectorLayer);
+    requestAnimationFrame(() => requestAnimationFrame(() => map.removeLayer(vectorLayer)));
   };
   if (startOnVector) {
     vectorLayer.addTo(map);
@@ -747,7 +815,7 @@ function initMap() {
   map = L.map('map', { zoomControl: false, minZoom: 3, maxZoom: 19 }).setView(center, zoom);
   // popup nunca mais alto que o mapa (celular baixo: botões ficavam fora da tela); sobra rola por dentro
   map.on('popupopen', (e) => {
-    const maxHeight = Math.max(160, map.getSize().y - 110);
+    const maxHeight = Math.max(160, map.getSize().y - 70);
     if (e.popup.options.maxHeight !== maxHeight) { e.popup.options.maxHeight = maxHeight; e.popup.update(); }
   });
   L.control.zoom({ position: 'bottomright', zoomInTitle: 'Aproximar', zoomOutTitle: 'Afastar' }).addTo(map);
@@ -1073,15 +1141,15 @@ function setMapMode(mode, { persist = true } = {}) {
 })();
 
 /* === SECTION: ROUTES ===
-   #/mapa · #/painel · #/financiamento · #/imovel/<id>
+   #/mapa · #/imoveis (o mesmo cartão, em grade) · #/painel · #/financiamento · #/imovel/<id>
    Recarregar mantém a tela; o botão Voltar do navegador funciona. */
-const VIEW_IDS = { mapa: 'mapView', painel: 'dashboardView', financiamento: 'financingView', imovel: 'detailView' };
-const TAB_FOR_VIEW = { mapa: 'tabMap', painel: 'tabDashboard', financiamento: 'tabFinancing' };
+const VIEW_IDS = { mapa: 'mapView', imoveis: 'mapView', painel: 'dashboardView', financiamento: 'financingView', imovel: 'detailView' };
+const TAB_FOR_VIEW = { mapa: 'tabMap', imoveis: 'tabList', painel: 'tabDashboard', financiamento: 'tabFinancing' };
 let currentRoute = { view: 'mapa', id: null };
 let navigatedInApp = false;
 
 function parseRoute(hash) {
-  const m = /^#\/(mapa|painel|financiamento|imovel)(?:\/([A-Za-z0-9_-]{1,80}))?$/.exec(hash || '');
+  const m = /^#\/(mapa|imoveis|painel|financiamento|imovel)(?:\/([A-Za-z0-9_-]{1,80}))?$/.exec(hash || '');
   if (!m || (m[1] === 'imovel' && !m[2])) return { view: 'mapa', id: null };
   return { view: m[1], id: m[2] || null };
 }
@@ -1100,13 +1168,15 @@ function onHashChange() {
 }
 
 function showView(view) {
-  Object.entries(VIEW_IDS).forEach(([name, id]) => { $(id).hidden = name !== view; });
-  Object.entries(TAB_FOR_VIEW).forEach(([name, tabId]) => {
-    const active = name === view;
-    $(tabId).classList.toggle('active', active);
-    if (active) $(tabId).setAttribute('aria-current', 'page');
-    else $(tabId).removeAttribute('aria-current');
-  });
+  $('shell').dataset.view = view;
+  new Set(Object.values(VIEW_IDS)).forEach((id) => { $(id).hidden = id !== VIEW_IDS[view]; });
+  const markCurrent = (el, active) => {
+    el.classList.toggle('active', active);
+    if (active) el.setAttribute('aria-current', 'page');
+    else el.removeAttribute('aria-current');
+  };
+  Object.entries(TAB_FOR_VIEW).forEach(([name, tabId]) => markCurrent($(tabId), name === view));
+  document.querySelectorAll('.explore-item').forEach((el) => markCurrent(el, el.dataset.view === view));
   if (view === 'mapa') requestAnimationFrame(() => map.invalidateSize());
   else { setDrawer(false); setAddMode(false); }
   if (view === 'financiamento') ensureFinancingFrame();
@@ -1376,42 +1446,24 @@ function renderRecentTable() {
     </section>`;
 }
 
-/* cards de resumo (KPIs): faixa sob o mapa e topo do painel */
+/* cards de resumo (KPIs): faixa sob o mapa e topo do painel. A arte de cada um está em arte/card-*.webp */
 const KPI_ICON_PATHS = {
-  all: '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/>',
-  disponivel: '<circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.2 2.4 2.4 4.6-4.8"/>',
-  reservado: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
-  vendido: '<path d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3a1.4 1.4 0 0 1 0 2l-6.2 6.2a1.4 1.4 0 0 1-2 0z"/><circle cx="8" cy="8" r="1.5"/>',
+  all: '<path d="M10 20.5V4.5l8.5-1v17M10 9.5l-5 1.5v9.5M3 20.5h18M13.5 8h1.5M13.5 12h1.5M13.5 16h1.5"/>',
+  disponivel: '<path d="M3.5 11.8 11.8 3.5h8.7v8.7l-8.3 8.3a1.4 1.4 0 0 1-2 0l-6.7-6.7a1.4 1.4 0 0 1 0-2z"/><circle cx="16.2" cy="7.8" r="1.3"/>',
+  reservado: '<rect x="4" y="5.5" width="16" height="15" rx="2.5"/><path d="M4 10.5h16M8.5 3v4M15.5 3v4"/>',
+  vendido: '<circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.2 2.4 2.4 4.6-4.8"/>',
   alugado: '<circle cx="8" cy="15.5" r="4"/><path d="m11 12.5 8.5-8.5M16.5 7l2.5 2.5M14 9.5l2 2"/>'
 };
-// ilustração de traço fino no canto do card: disco areia, sol na cor do status e o desenho do assunto
-const KPI_ART_PATHS = {
-  all: '<path d="M70 36l16-6 16 6 16-6v42l-16 6-16-6-16 6z"/><path d="M86 30v42M102 36v42"/>',
-  disponivel: '<path d="M78 76V52l20-16 20 16v24z"/><path d="M92 76V62h12v14"/>',
-  reservado: '<path d="M84 78V38h26v40"/><path d="M90 46h4M100 46h4M90 54h4M100 54h4M90 62h4M100 62h4M95 78v-8h4v8"/>',
-  vendido: '<path d="M76 78V54l18-14 18 14v24z"/><path d="M89 78V65h10v13M120 78V56M113 56h15v10h-15z"/>',
-  alugado: '<circle cx="90" cy="62" r="10"/><path d="m97 55 22-22M113 39l6 6M107 45l5 5"/>'
-};
-
-function kpiArtSvg(kind, color) {
-  return `<svg viewBox="0 0 140 96" preserveAspectRatio="xMaxYMid slice" aria-hidden="true" focusable="false">
-      <circle cx="112" cy="72" r="52" fill="#E6D7C3"/>
-      <circle cx="112" cy="72" r="62" fill="none" stroke="#D45A2A" stroke-opacity=".5"/>
-      <circle cx="128" cy="26" r="9" fill="${color}"/>
-      <g fill="none" stroke="#0D1B2A" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${KPI_ART_PATHS[kind]}</g>
-    </svg>`;
-}
 
 function kpiCardHtml(k, { action, title, extraClass = '', pressed = null }) {
   const kind = k.status || 'all';
-  const iconColor = k.status ? STATUS_TEXT_COLORS_MAP[k.status] : '#9C3E17';
-  const sunColor = k.status ? STATUS_COLORS[k.status] : '#D45A2A';
   const pressedAttr = pressed === null ? '' : ` aria-pressed="${pressed}"`;
+  const dot = k.status ? `<span class="dot" style="background:${STATUS_COLORS[k.status]};"></span>` : '';
   return `<button type="button" class="kpi-card surface-light${extraClass}${pressed ? ' active' : ''}" data-action="${action}" data-status="${escapeHtml(k.status)}" title="${escapeHtml(title)}"${pressedAttr}>
-      <span class="kpi-icon" style="color:${iconColor};"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${KPI_ICON_PATHS[kind]}</svg></span>
+      <span class="kpi-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${KPI_ICON_PATHS[kind]}</svg></span>
       <span class="kpi-value">${Number(k.value).toLocaleString('pt-BR')}</span>
-      <span class="kpi-label">${escapeHtml(k.label)}</span>
-      <span class="kpi-art">${kpiArtSvg(kind, sunColor)}</span>
+      <span class="kpi-label">${dot}${escapeHtml(k.label)}</span>
+      <span class="kpi-art" data-kind="${kind}"></span>
     </button>`;
 }
 
@@ -1573,10 +1625,7 @@ async function deleteProperty(id) {
       label: 'Desfazer',
       onClick: async () => {
         try {
-          const db = await dbOpen();
-          const tx = db.transaction('properties', 'readwrite');
-          tx.objectStore('properties').add(property);
-          await txDone(tx);
+          await dbAdd(property);
         } catch (err) {
           console.error(err);
           toast('Não foi possível restaurar o imóvel.', { type: 'error' });
@@ -2409,7 +2458,9 @@ function dataUrlToBlob(dataUrl) {
 
 async function photosToBase64(record) {
   const photos = [];
-  for (const blob of record.photos || []) photos.push(await blobToBase64(blob));
+  for (const photo of record.photos || []) {
+    photos.push(await blobToBase64(photo instanceof Blob ? photo : await (await fetch(blobUrl(photo))).blob()));
+  }
   return { ...record, photos };
 }
 
@@ -2435,7 +2486,7 @@ async function exportBackup() {
     document.body.append(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setTimeout(() => URL.revokeObjectURL(url), 60000); // no programa, a janela "Salvar como" pode ficar aberta um tempo
     toast(`Backup exportado: ${plural(properties.length, 'imóvel', 'imóveis')} e ${plural(condos.length, 'condomínio', 'condomínios')}.${skipped ? ` Atenção: ${plural(skipped, 'registro ilegível ficou', 'registros ilegíveis ficaram')} de fora.` : ''}`, skipped ? { type: 'error', duration: 10000 } : { type: 'ok' });
   } catch (err) {
     console.error(err);
@@ -2533,7 +2584,7 @@ function setSidebarCollapsed(collapsed, { persist = true } = {}) {
   if (collapsed) { if (sb.style.width) sb.dataset.w = sb.style.width; sb.style.width = ''; } else { sb.style.width = sb.dataset.w || ''; }
   sb.classList.toggle('collapsed', collapsed);
   $('btnCollapseSidebar').classList.toggle('collapsed', collapsed);
-  const label = collapsed ? 'Mostrar filtros' : 'Ocultar filtros';
+  const label = collapsed ? 'Mostrar lateral' : 'Ocultar lateral';
   $('btnCollapseSidebar').title = label;
   $('btnCollapseSidebar').setAttribute('aria-label', label);
   $('btnCollapseSidebar').setAttribute('aria-expanded', String(!collapsed));
@@ -2569,14 +2620,13 @@ function initSidebarResize() {
 
 // apresentação do topo (hero): some com o botão "Ocultar" e fica oculta nas próximas visitas
 function setHeroHidden(hidden, { persist = true } = {}) {
-  $('mapView').classList.toggle('no-hero', hidden);
+  $('shell').classList.toggle('no-hero', hidden);
   if (persist) savePrefs({ heroHidden: hidden });
   if (map) map.invalidateSize();
 }
 
 function showHero() {
   setHeroHidden(false);
-  $('mapView').scrollTop = 0;
   $('btnHideHero').focus({ preventScroll: true });
 }
 
@@ -2604,7 +2654,11 @@ const ACTIONS = {
   delete: (el) => deleteProperty(el.dataset.id),
   simulate: (el) => { const p = findProperty(el.dataset.id); if (p) simulateFinancing(p); },
   units: (el) => adjustAvailableUnits(el.dataset.id, Number(el.dataset.delta) || 0),
-  'focus-map': (el) => { focusPropertyOnMap(el.dataset.id); if (narrowMq.matches) setListHidden(true); },
+  'focus-map': (el) => {
+    if (currentRoute.view === 'imoveis') { openPropertyDetail(el.dataset.id); return; }
+    focusPropertyOnMap(el.dataset.id);
+    if (narrowMq.matches) setListHidden(true);
+  },
   agenciar: (el) => registerAgencyRequest(el.dataset.id),
   'condo-gallery': (el) => condoGalleryStep(el, Number(el.dataset.delta) || 0),
   'detail-photo': (el) => {
@@ -2688,17 +2742,22 @@ function bindUi() {
     openPropertyForm([e.latlng.lat, e.latlng.lng], null);
     prefillAddressFromCoords(e.latlng.lat, e.latlng.lng);
   });
-  new ResizeObserver(() => map.invalidateSize()).observe($('map'));
+  new ResizeObserver(([entry]) => {
+    map.invalidateSize();
+    $('map').style.setProperty('--map-h', `${Math.round(entry.contentRect.height)}px`); // a foto do popup encolhe em mapa baixo
+  }).observe($('map'));
 
   // cabeçalho e navegação
+  $('tabList').addEventListener('click', () => navigate('#/imoveis'));
   $('tabMap').addEventListener('click', () => navigate('#/mapa'));
   $('tabDashboard').addEventListener('click', () => navigate('#/painel'));
   $('tabFinancing').addEventListener('click', () => navigate('#/financiamento'));
+  document.querySelectorAll('.explore-item').forEach((el) => el.addEventListener('click', () => navigate(`#/${el.dataset.view}`)));
   $('btnDetailBack').addEventListener('click', leaveDetail);
   $('btnAddProperty').addEventListener('click', startAddMode);
   $('btnAddCancel').addEventListener('click', () => setAddMode(false));
   $('btnAddByAddress').addEventListener('click', () => { setAddMode(false); openPropertyForm(null, null); });
-  $('quickSearch').addEventListener('input', () => { if (currentRoute.view !== 'mapa') navigate('#/mapa'); });
+  $('quickSearch').addEventListener('input', () => { if (VIEW_IDS[currentRoute.view] !== 'mapView') navigate('#/mapa'); });
   // placeholder longo cortava no celular ("Buscar ende"); aria-label segue descrevendo o campo
   const searchPlaceholder = $('quickSearch').placeholder;
   const narrowScreen = window.matchMedia('(max-width: 599px)');
@@ -2707,6 +2766,7 @@ function bindUi() {
   syncSearchPlaceholder();
   $('btnExport').addEventListener('click', exportBackup);
   $('btnImport').addEventListener('click', () => $('importFileInput').click());
+  $('userMenu').addEventListener('click', (e) => { if (e.target.closest('button')) $('userMenu').hidePopover(); });
   $('importFileInput').addEventListener('change', (e) => {
     const file = e.target.files[0];
     if (file) importBackup(file);
@@ -2776,10 +2836,41 @@ function showLoadError(err) {
   const banner = document.createElement('div');
   banner.className = 'load-error';
   banner.setAttribute('role', 'alert');
-  banner.textContent = window.indexedDB
+  if (desktop) banner.textContent = 'Não foi possível ler o arquivo de dados. Feche o programa e abra de novo; nada foi apagado.';
+  else banner.textContent = window.indexedDB
     ? 'Não foi possível carregar os dados salvos. Recarregue a página; se continuar, exporte um backup em outro navegador.'
     : 'Este navegador não tem o armazenamento necessário (IndexedDB). Use Chrome, Firefox, Edge ou Safari atualizados.';
   document.body.prepend(banner);
+}
+
+/* === SECTION: PROGRAMA WINDOWS === */
+function initDesktop() {
+  // cadastro pela metade segura o fechamento da janela (no programa) ou da aba (na web)
+  window.addEventListener('beforeunload', (e) => {
+    if (isFormDirty()) e.preventDefault();
+  });
+  if (!desktop) {
+    $('appInfo').textContent = 'Os dados ficam só neste navegador. Exporte um backup de vez em quando.';
+    return;
+  }
+  document.documentElement.classList.add('desktop');
+  $('btnOpenFolder').hidden = false;
+  $('btnOpenFolder').addEventListener('click', () => {
+    desktop.abrirPasta().catch(() => toast('Não foi possível abrir a pasta dos dados.', { type: 'error' }));
+  });
+  desktop.info().then(({ versao }) => {
+    $('appInfo').textContent = `Versão ${versao}. Os dados ficam neste computador, com uma cópia por dia.`;
+  }).catch(console.error);
+}
+
+async function warnIfRecovered() {
+  if (!desktop) return;
+  const { recuperadoDe } = await desktop.carregar();
+  if (!recuperadoDe) return;
+  const day = /(\d{4})-(\d{2})-(\d{2})/.exec(recuperadoDe);
+  toast(day
+    ? `O arquivo de dados estava danificado. Recuperei a cópia de ${day[3]}/${day[2]}/${day[1]}; confira os cadastros mais recentes.`
+    : 'O arquivo de dados estava danificado e não há cópia para recuperar. O arquivo antigo foi guardado na pasta dos dados.', { type: 'error', duration: 30000 });
 }
 
 /* === SECTION: BOOT === */
@@ -2792,6 +2883,7 @@ function showLoadError(err) {
   initActions();
   initFilterUi();
   applyLayoutPrefs();
+  initDesktop();
   syncPoiLayers();
   if (map.getZoom() < POI_MIN_ZOOM) setPoiStatus('zoom'); else fetchAndRenderPois();
   window.addEventListener('hashchange', onHashChange);
@@ -2804,6 +2896,7 @@ function showLoadError(err) {
       appState.loaded = true;
       if (prefs.mapMode === 'condominio') setMapMode('condominio', { persist: false });
       renderRoute();
+      return warnIfRecovered();
     })
     .catch(showLoadError);
 })();
