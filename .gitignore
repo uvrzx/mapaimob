@@ -2,3 +2,6 @@
 NUL
 .claude/settings.local.json
 graphify-out/cache/
+node_modules/
+programa/dist/
+programa/test-results/

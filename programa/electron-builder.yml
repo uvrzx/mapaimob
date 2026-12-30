@@ -1,0 +1,34 @@
+appId: com.uvrzx.bailiotmdi
+productName: Bailiot MDI
+directories:
+  output: dist
+  buildResources: recursos
+files:
+  - src/**
+  - recursos/icon.png
+  - package.json
+  # a tela é a mesma da versão web, na pasta ao lado
+  - from: ../mapa-imoveis
+    to: tela
+  - from: ..
+    to: .
+    filter: [vercel.json]
+win:
+  target: nsis
+  icon: recursos/icon.png
+  executableName: BailiotMDI # sem espaço: a checagem de "programa aberto" do instalador quebra com espaço em alguns ambientes
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  artifactName: Bailiot-MDI-Setup-${version}.${ext}
+  shortcutName: Bailiot MDI
+  # Desinstalar nunca apaga os dados.
+  deleteAppDataOnUninstall: false
+linux:
+  target: dir
+electronLanguages: [pt-BR, en-US]
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  onlyLoadAppFromAsar: true

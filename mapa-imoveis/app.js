@@ -11,15 +11,14 @@
 
 /* === SECTION: CONFIG === */
 const $ = (id) => document.getElementById(id);
-const MAP_CENTER = [-27.5966, -48.6084];
+const MAP_CENTER = [-27.5950, -48.5760]; // as duas margens, com as pontes no meio
 const MAP_ZOOM = 13;
 const DEFAULT_CITY = 'Florianópolis';
 const MAX_PHOTOS = 20;
 const NOMINATIM_URL = 'https://nominatim.openstreetmap.org';
 // cores de status da marca (design.md): vendido fica neutro para não competir com o laranja de destaque
 const STATUS_COLORS = { disponivel: '#3E9A62', reservado: '#E2A33A', vendido: '#8A8276', alugado: '#4C7FAF' };
-const STATUS_TEXT_COLORS = { disponivel: '#86D6A3', reservado: '#F2C879', vendido: '#C9C1B5', alugado: '#9CC2E6' }; // texto sobre fundo escuro
-const STATUS_TEXT_COLORS_MAP = { disponivel: '#1F6B3F', reservado: '#7A4E06', vendido: '#5A544A', alugado: '#2D5A85' }; // texto sobre fundo claro (mapa, cards)
+const STATUS_TEXT_COLORS = { disponivel: '#1F6B3F', reservado: '#7A4E06', vendido: '#5A544A', alugado: '#2D5A85' };
 const ICONS = {
   bed: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6M3 18v2M21 18v2M3 12V8a2 2 0 0 1 2-2h4M3 12h18"/></svg>',
   bath: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16a1 1 0 0 1 1 1v2a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5v-2a1 1 0 0 1 1-1z"/><path d="M7 12V6a2 2 0 0 1 2-2c1 0 1.5.5 2 1M4 20v1M18 20v1"/></svg>',
@@ -69,6 +68,7 @@ const POI_MIN_ZOOM = 14;
 
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const narrowMq = window.matchMedia('(max-width: 899px)');
+const coarsePointer = window.matchMedia('(pointer: coarse)'); // no toque, focar um campo abre o teclado por cima
 
 /* === SECTION: UTIL === */
 const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -160,9 +160,17 @@ function userError(message) {
   return err;
 }
 
+// no programa Windows a foto salva é um arquivo ({ file, type }), servido em fotos/<arquivo>; na web é sempre Blob
+const desktop = window.mapaDesktop || null;
+const PHOTO_FILE_RE = /^[0-9a-f]{64}\.(jpg|png|webp|gif)$/;
+function isPhotoFile(photo) {
+  return !!desktop && !!photo && !(photo instanceof Blob) && PHOTO_FILE_RE.test(photo.file);
+}
+
 // uma URL por Blob (antes cada render criava URLs novas e nunca revogava: vazamento de memória)
 const blobUrls = new WeakMap();
 function blobUrl(blob) {
+  if (isPhotoFile(blob)) return `fotos/${blob.file}`;
   if (!(blob instanceof Blob)) return null;
   let url = blobUrls.get(blob);
   if (!url) { url = URL.createObjectURL(blob); blobUrls.set(blob, url); }
@@ -173,14 +181,14 @@ function photoUrls(record) {
   return (record.photos || []).map(blobUrl).filter(Boolean);
 }
 
-function statusPillStyle(status, textPalette) {
+function statusPillStyle(status) {
   const bg = STATUS_COLORS[status] || '#8A8276';
-  const fg = textPalette[status] || '#5A544A';
+  const fg = STATUS_TEXT_COLORS[status] || '#5A544A';
   return `background:${bg}22;color:${fg};`;
 }
 
-function statusPillHtml(status, className, textPalette) {
-  return `<span class="${className}" style="${statusPillStyle(status, textPalette)}">${escapeHtml(STATUS_LABELS[status] || status)}</span>`;
+function statusPillHtml(status, className) {
+  return `<span class="${className}" style="${statusPillStyle(status)}">${escapeHtml(STATUS_LABELS[status] || status)}</span>`;
 }
 
 function specsHtml(property, keys, { long = false } = {}) {
@@ -209,7 +217,9 @@ function specsHtml(property, keys, { long = false } = {}) {
   console.log('[self-check] Utilitários OK');
 })();
 
-/* === SECTION: INDEXEDDB === */
+/* === SECTION: ARMAZENAMENTO ===
+   Web: IndexedDB. Programa Windows: arquivo no computador, pela ponte window.mapaDesktop (programa/src/dados.js).
+   O resto do app só usa dbPut, dbAdd, dbPutMany, dbGetAll e dbDelete. */
 const DB_NAME = 'mapaImoveisDB';
 const DB_VERSION = 2;
 let dbInstance = null;
@@ -242,14 +252,45 @@ function txDone(tx, value) {
   });
 }
 
+// foto nova vira arquivo antes de o registro ser gravado; foto que já é arquivo passa direto
+async function photosToFiles(record) {
+  const photos = [];
+  for (const photo of record.photos || []) {
+    photos.push(photo instanceof Blob ? await desktop.gravarFoto(photo.type, new Uint8Array(await photo.arrayBuffer())) : photo);
+  }
+  return { ...record, photos };
+}
+
+async function desktopSave(condos, properties, options = {}) {
+  const change = { ...options, condos: [], properties: [] };
+  for (const condo of condos) change.condos.push(await photosToFiles(condo));
+  for (const property of properties) change.properties.push(await photosToFiles(property));
+  return desktop.gravar(change);
+}
+
 async function dbPut(storeName, record) {
+  if (desktop) { await desktopSave(storeName === 'condos' ? [record] : [], storeName === 'properties' ? [record] : []); return record; }
   const db = await dbOpen();
   const tx = db.transaction(storeName, 'readwrite');
   tx.objectStore(storeName).put(record);
   return txDone(tx, record);
 }
 
+// falha se o id já existir: desfazer exclusão não pode passar por cima de um imóvel recriado
+async function dbAdd(property) {
+  if (desktop) return desktopSave([], [property], { soNovos: true });
+  const db = await dbOpen();
+  const tx = db.transaction('properties', 'readwrite');
+  tx.objectStore('properties').add(property);
+  return txDone(tx);
+}
+
 async function dbPutMany(condos, properties, legacy = false) {
+  if (desktop) {
+    if (!legacy) return desktopSave(condos, properties);
+    const [saved] = await dbGetAll();
+    return desktopSave(condos.map((c) => (c.photos.length ? c : { ...c, photos: cleanPhotos(saved.find((old) => old.id === c.id)?.photos) })), properties);
+  }
   const db = await dbOpen();
   const tx = db.transaction(['condos', 'properties'], 'readwrite');
   const store = tx.objectStore('condos');
@@ -279,6 +320,10 @@ async function dbGet(storeName, id) {
 }
 
 async function dbGetAll() {
+  if (desktop) {
+    const { condos, properties } = await desktop.carregar();
+    return [condos, properties];
+  }
   const db = await dbOpen();
   const tx = db.transaction(['condos', 'properties'], 'readonly');
   const condos = tx.objectStore('condos').getAll();
@@ -288,6 +333,7 @@ async function dbGetAll() {
 }
 
 async function dbDelete(storeName, id) {
+  if (desktop) return desktop.gravar({ remover: { [storeName]: [id] } });
   const db = await dbOpen();
   const tx = db.transaction(storeName, 'readwrite');
   tx.objectStore(storeName).delete(id);
@@ -295,6 +341,7 @@ async function dbDelete(storeName, id) {
 }
 
 (async function selfCheckDb() {
+  if (desktop) return; // coberto por programa/testes
   try {
     await dbPut('_selfcheck', { id: '__selfcheck__', value: 42 });
     const read = await dbGet('_selfcheck', '__selfcheck__');
@@ -341,7 +388,7 @@ function cleanTimestamp(value, fallback) {
 }
 
 function cleanPhotos(value) {
-  return Array.isArray(value) ? value.filter((b) => b instanceof Blob) : [];
+  return Array.isArray(value) ? value.filter((b) => b instanceof Blob || isPhotoFile(b)) : [];
 }
 
 function normalizeAddress(raw) {
@@ -651,8 +698,8 @@ function savePrefs(patch) {
 }
 
 /* === SECTION: MAP === */
-// folga para o popup não abrir por baixo do botão de camadas (canto superior direito) nem do zoom (inferior direito)
-const POPUP_OPTIONS = { autoPanPaddingTopLeft: [16, 56], autoPanPaddingBottomRight: [64, 16] };
+// folga para o popup não abrir por baixo do zoom (inferior direito)
+const POPUP_OPTIONS = { autoPanPaddingTopLeft: [16, 16], autoPanPaddingBottomRight: [64, 16] };
 const OSM_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
 const BASE_LAYER_NAMES = { vetorial: 'Mapa Bailiot', osm: 'OpenStreetMap' };
 const VECTOR_LOAD_TIMEOUT_MS = 8000;
@@ -686,10 +733,26 @@ function createVectorBase() {
   }
 }
 
+// etiqueta creme atrás dos nomes de bairro: o meio estica com o texto, os cantos ficam
+function addLabelPill(gl) {
+  const size = 40;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.fillStyle = 'rgba(240, 230, 216, .94)';
+  ctx.beginPath();
+  ctx.roundRect(1, 1, size - 2, size - 2, 14);
+  ctx.fill();
+  const middle = [[16, 24]];
+  gl.addImage('etiqueta', ctx.getImageData(0, 0, size, size), { pixelRatio: 2, stretchX: middle, stretchY: middle, content: [6, 6, 34, 34] });
+}
+
 // se nenhum tile vetorial chegar (servidor fora, rede bloqueada, GPU recusada), troca pelo OSM raster
 function watchVectorBase(vectorLayer, onFail) {
   const gl = vectorLayer.getMaplibreMap && vectorLayer.getMaplibreMap();
   if (!gl) { onFail('sem contexto do MapLibre'); return; }
+  gl.on('styleimagemissing', (e) => { if (e.id === 'etiqueta' && !gl.hasImage('etiqueta')) addLabelPill(gl); });
   let tileSeen = false;
   let failed = false;
   let timer = null;
@@ -704,12 +767,22 @@ function watchVectorBase(vectorLayer, onFail) {
   gl.on('error', (e) => fail(e && e.error ? e.error.message : 'erro'));
 }
 
+let vectorBaseWorks = false; // o mapa do cadastro usa a mesma base que deu certo no principal
+
+function createRasterBase() {
+  return L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: OSM_ATTRIBUTION, maxZoom: 19, className: 'osm-tiles' });
+}
+
+function swapToRaster(target, vectorLayer, rasterLayer) {
+  if (!target.hasLayer(vectorLayer)) return;
+  rasterLayer.addTo(target);
+  // o plugin pode ter um redesenho agendado para o próximo quadro: para de ouvir o mapa e só sai depois dele
+  target.off(vectorLayer.getEvents(), vectorLayer);
+  requestAnimationFrame(() => requestAnimationFrame(() => target.removeLayer(vectorLayer)));
+}
+
 function initBaseLayers() {
-  const rasterLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: OSM_ATTRIBUTION,
-    maxZoom: 19,
-    className: 'osm-tiles'
-  });
+  const rasterLayer = createRasterBase();
   const satelliteLayer = L.tileLayer.wms('https://geofloripa.pmf.sc.gov.br/geoserver/Geoportal/ows', {
     layers: '201601MUN',
     format: 'image/png',
@@ -723,12 +796,15 @@ function initBaseLayers() {
     ? { [BASE_LAYER_NAMES.vetorial]: vectorLayer, [BASE_LAYER_NAMES.osm]: rasterLayer }
     : { [BASE_LAYER_NAMES.osm]: rasterLayer };
   const control = L.control.layers(bases, { 'Satélite (2016)': satelliteLayer }).addTo(map);
+  $('layersSlot').append(control.getContainer()); // fica na barra do cartão, não em cima do mapa
   const startOnVector = vectorLayer && prefs.baseLayer !== 'osm';
   const fallBack = (reason) => {
     console.warn(`[mapa] vetorial falhou (${reason}); usando OpenStreetMap`);
     control.removeLayer(vectorLayer);
-    if (map.hasLayer(vectorLayer)) { map.removeLayer(vectorLayer); rasterLayer.addTo(map); }
+    vectorBaseWorks = false;
+    swapToRaster(map, vectorLayer, rasterLayer);
   };
+  vectorBaseWorks = !!startOnVector;
   if (startOnVector) {
     vectorLayer.addTo(map);
     watchVectorBase(vectorLayer, fallBack);
@@ -736,6 +812,7 @@ function initBaseLayers() {
     rasterLayer.addTo(map);
   }
   map.on('baselayerchange', (e) => {
+    vectorBaseWorks = e.layer === vectorLayer;
     savePrefs({ baseLayer: e.layer === rasterLayer ? 'osm' : 'vetorial' });
     if (e.layer === vectorLayer) watchVectorBase(vectorLayer, fallBack);
   });
@@ -747,7 +824,7 @@ function initMap() {
   map = L.map('map', { zoomControl: false, minZoom: 3, maxZoom: 19 }).setView(center, zoom);
   // popup nunca mais alto que o mapa (celular baixo: botões ficavam fora da tela); sobra rola por dentro
   map.on('popupopen', (e) => {
-    const maxHeight = Math.max(160, map.getSize().y - 110);
+    const maxHeight = Math.max(160, map.getSize().y - 70);
     if (e.popup.options.maxHeight !== maxHeight) { e.popup.options.maxHeight = maxHeight; e.popup.update(); }
   });
   L.control.zoom({ position: 'bottomright', zoomInTitle: 'Aproximar', zoomOutTitle: 'Afastar' }).addTo(map);
@@ -1025,9 +1102,15 @@ function removeCondoMarker(id) {
   if (marker) { condoMarkersLayer.removeLayer(marker); delete condoMarkersById[id]; }
 }
 
+// preço, status, quartos etc. são da unidade: o prédio fica se tiver ao menos uma que passe
+function condoHasMatchingUnit(condo) {
+  const unitFilters = { ...lastFilters, query: '', neighborhood: '', amenities: [] };
+  return appState.properties.some((p) => p.condoId === condo.id && matchesFilters(p, appState.condosById, unitFilters));
+}
+
 function renderCondoMarkers() {
   appState.condos.forEach((condo) => {
-    if (!condoMatchesFilters(condo, lastFilters)) { removeCondoMarker(condo.id); return; }
+    if (!condoMatchesFilters(condo, lastFilters) || !condoHasMatchingUnit(condo)) { removeCondoMarker(condo.id); return; }
     upsertCondoMarker(condo);
   });
   Object.keys(condoMarkersById).forEach((id) => { if (!appState.condosById[id]) removeCondoMarker(id); });
@@ -1049,6 +1132,7 @@ function setMapMode(mode, { persist = true } = {}) {
     condoMarkersLayer.remove();
     markersLayer.addTo(map);
   }
+  applyFilters(lastFilters); // a lista e a contagem acompanham o modo
   if (persist) savePrefs({ mapMode: next });
 }
 
@@ -1073,15 +1157,15 @@ function setMapMode(mode, { persist = true } = {}) {
 })();
 
 /* === SECTION: ROUTES ===
-   #/mapa · #/painel · #/financiamento · #/imovel/<id>
+   #/mapa · #/imoveis (o mesmo cartão, em grade) · #/painel · #/financiamento · #/imovel/<id>
    Recarregar mantém a tela; o botão Voltar do navegador funciona. */
-const VIEW_IDS = { mapa: 'mapView', painel: 'dashboardView', financiamento: 'financingView', imovel: 'detailView' };
-const TAB_FOR_VIEW = { mapa: 'tabMap', painel: 'tabDashboard', financiamento: 'tabFinancing' };
+const VIEW_IDS = { mapa: 'mapView', imoveis: 'mapView', painel: 'dashboardView', financiamento: 'financingView', imovel: 'detailView' };
+const TAB_FOR_VIEW = { mapa: 'tabMap', imoveis: 'tabList', painel: 'tabDashboard', financiamento: 'tabFinancing' };
 let currentRoute = { view: 'mapa', id: null };
 let navigatedInApp = false;
 
 function parseRoute(hash) {
-  const m = /^#\/(mapa|painel|financiamento|imovel)(?:\/([A-Za-z0-9_-]{1,80}))?$/.exec(hash || '');
+  const m = /^#\/(mapa|imoveis|painel|financiamento|imovel)(?:\/([A-Za-z0-9_-]{1,80}))?$/.exec(hash || '');
   if (!m || (m[1] === 'imovel' && !m[2])) return { view: 'mapa', id: null };
   return { view: m[1], id: m[2] || null };
 }
@@ -1100,16 +1184,19 @@ function onHashChange() {
 }
 
 function showView(view) {
-  Object.entries(VIEW_IDS).forEach(([name, id]) => { $(id).hidden = name !== view; });
-  Object.entries(TAB_FOR_VIEW).forEach(([name, tabId]) => {
-    const active = name === view;
-    $(tabId).classList.toggle('active', active);
-    if (active) $(tabId).setAttribute('aria-current', 'page');
-    else $(tabId).removeAttribute('aria-current');
-  });
+  $('shell').dataset.view = view;
+  new Set(Object.values(VIEW_IDS)).forEach((id) => { $(id).hidden = id !== VIEW_IDS[view]; });
+  const markCurrent = (el, active) => {
+    el.classList.toggle('active', active);
+    if (active) el.setAttribute('aria-current', 'page');
+    else el.removeAttribute('aria-current');
+  };
+  Object.entries(TAB_FOR_VIEW).forEach(([name, tabId]) => markCurrent($(tabId), name === view));
+  document.querySelectorAll('.explore-item').forEach((el) => markCurrent(el, el.dataset.view === view));
   if (view === 'mapa') requestAnimationFrame(() => map.invalidateSize());
   else { setDrawer(false); setAddMode(false); }
   if (view === 'financiamento') ensureFinancingFrame();
+  if (appState.loaded && VIEW_IDS[view] === 'mapView') applyFilters(lastFilters); // "Imóveis" lista sempre unidades
 }
 
 function renderRoute() {
@@ -1232,7 +1319,7 @@ function renderDetail(property) {
   $('detailAddress').textContent = formatAddress(addr, { withCity: true });
   $('detailPrice').textContent = priceLabelFor(property);
   $('detailStatus').textContent = STATUS_LABELS[property.status] || property.status;
-  $('detailStatus').setAttribute('style', statusPillStyle(property.status, STATUS_TEXT_COLORS));
+  $('detailStatus').setAttribute('style', statusPillStyle(property.status));
   const id = escapeHtml(property.id);
   $('detailActions').innerHTML = [
     `<button type="button" data-action="edit" data-id="${id}">Editar imóvel</button>`,
@@ -1368,7 +1455,7 @@ function renderRecentTable() {
               <td>${escapeHtml(UNIT_TYPE_LABELS[p.unitType] || p.unitType)}</td>
               <td>${escapeHtml(p.agentResponsible || '-')}</td>
               <td class="num">${escapeHtml(priceLabelFor(p))}</td>
-              <td>${statusPillHtml(p.status, 'list-item-status', STATUS_TEXT_COLORS)}</td>
+              <td>${statusPillHtml(p.status, 'list-item-status')}</td>
               <td><button type="button" class="ghost" data-action="detail" data-id="${escapeHtml(p.id)}">Ver</button></td>
             </tr>`).join('')}</tbody>
         </table>
@@ -1376,42 +1463,15 @@ function renderRecentTable() {
     </section>`;
 }
 
-/* cards de resumo (KPIs): faixa sob o mapa e topo do painel */
-const KPI_ICON_PATHS = {
-  all: '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/>',
-  disponivel: '<circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.2 2.4 2.4 4.6-4.8"/>',
-  reservado: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
-  vendido: '<path d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3a1.4 1.4 0 0 1 0 2l-6.2 6.2a1.4 1.4 0 0 1-2 0z"/><circle cx="8" cy="8" r="1.5"/>',
-  alugado: '<circle cx="8" cy="15.5" r="4"/><path d="m11 12.5 8.5-8.5M16.5 7l2.5 2.5M14 9.5l2 2"/>'
-};
-// ilustração de traço fino no canto do card: disco areia, sol na cor do status e o desenho do assunto
-const KPI_ART_PATHS = {
-  all: '<path d="M70 36l16-6 16 6 16-6v42l-16 6-16-6-16 6z"/><path d="M86 30v42M102 36v42"/>',
-  disponivel: '<path d="M78 76V52l20-16 20 16v24z"/><path d="M92 76V62h12v14"/>',
-  reservado: '<path d="M84 78V38h26v40"/><path d="M90 46h4M100 46h4M90 54h4M100 54h4M90 62h4M100 62h4M95 78v-8h4v8"/>',
-  vendido: '<path d="M76 78V54l18-14 18 14v24z"/><path d="M89 78V65h10v13M120 78V56M113 56h15v10h-15z"/>',
-  alugado: '<circle cx="90" cy="62" r="10"/><path d="m97 55 22-22M113 39l6 6M107 45l5 5"/>'
-};
-
-function kpiArtSvg(kind, color) {
-  return `<svg viewBox="0 0 140 96" preserveAspectRatio="xMaxYMid slice" aria-hidden="true" focusable="false">
-      <circle cx="112" cy="72" r="52" fill="#E6D7C3"/>
-      <circle cx="112" cy="72" r="62" fill="none" stroke="#D45A2A" stroke-opacity=".5"/>
-      <circle cx="128" cy="26" r="9" fill="${color}"/>
-      <g fill="none" stroke="#0D1B2A" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${KPI_ART_PATHS[kind]}</g>
-    </svg>`;
-}
-
+/* cards de resumo (KPIs): faixa sob o mapa e topo do painel. A arte de cada um está em arte/card-*.webp */
 function kpiCardHtml(k, { action, title, extraClass = '', pressed = null }) {
   const kind = k.status || 'all';
-  const iconColor = k.status ? STATUS_TEXT_COLORS_MAP[k.status] : '#9C3E17';
-  const sunColor = k.status ? STATUS_COLORS[k.status] : '#D45A2A';
   const pressedAttr = pressed === null ? '' : ` aria-pressed="${pressed}"`;
-  return `<button type="button" class="kpi-card surface-light${extraClass}${pressed ? ' active' : ''}" data-action="${action}" data-status="${escapeHtml(k.status)}" title="${escapeHtml(title)}"${pressedAttr}>
-      <span class="kpi-icon" style="color:${iconColor};"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${KPI_ICON_PATHS[kind]}</svg></span>
+  const dot = k.status ? `<span class="dot" style="background:${STATUS_COLORS[k.status]};"></span>` : '';
+  return `<button type="button" class="kpi-card${extraClass}${pressed ? ' active' : ''}" data-action="${action}" data-status="${escapeHtml(k.status)}" title="${escapeHtml(title)}"${pressedAttr}>
       <span class="kpi-value">${Number(k.value).toLocaleString('pt-BR')}</span>
-      <span class="kpi-label">${escapeHtml(k.label)}</span>
-      <span class="kpi-art">${kpiArtSvg(kind, sunColor)}</span>
+      <span class="kpi-label">${dot}${escapeHtml(k.label)}</span>
+      <span class="kpi-art" data-kind="${kind}"></span>
     </button>`;
 }
 
@@ -1440,6 +1500,25 @@ function renderMapKpis(filteredCount) {
   }
 }
 
+function renderLaunches() {
+  const launches = appState.properties.filter((p) => p.isLaunch);
+  $('dashLaunches').innerHTML = launches.length ? `<section class="launches">
+      <h2 class="launches-head">Lançamentos</h2>
+      <div class="launch-grid">${launches.map((p, i) => {
+    const photo = photoUrls(p)[0];
+    const total = Number(p.totalUnits) || 0;
+    const available = Number(p.availableUnits) || 0;
+    return `<button type="button" class="launch-item" data-action="detail" data-id="${escapeHtml(p.id)}">
+          ${photo ? `<img class="launch-photo" src="${escapeHtml(photo)}" alt="" loading="lazy">` : `<span class="launch-photo list-item-photo-empty">${ICONS.building}</span>`}
+          <span class="launch-num" aria-hidden="true">${String(i + 1).padStart(2, '0')}</span>
+          <strong>${escapeHtml(p.label || (p.address && p.address.neighborhood) || 'Lançamento')}</strong>
+          <span>${available} de ${total} disponíveis · ${escapeHtml(priceLabelFor(p))}</span>
+          <progress value="${available}" max="${Math.max(1, total)}" aria-label="Unidades disponíveis"></progress>
+        </button>`;
+  }).join('')}</div>
+    </section>` : '';
+}
+
 function renderDashboard() {
   const props = appState.properties;
   const countByStatus = (s) => props.filter((p) => p.status === s).length;
@@ -1449,6 +1528,7 @@ function renderDashboard() {
   const empty = props.length === 0;
   $('dashEmpty').hidden = !empty;
   $('dashGrid').hidden = empty;
+  renderLaunches();
   if (empty) return;
   renderSalesCard();
   renderLaunchCard();
@@ -1479,7 +1559,7 @@ function buildPopupHtml(property) {
       <div class="property-popup-body">
         <div class="property-popup-top">
           <strong class="property-popup-price">${escapeHtml(priceLabelFor(property))}</strong>
-          ${statusPillHtml(property.status, 'property-popup-status', STATUS_TEXT_COLORS_MAP)}
+          ${statusPillHtml(property.status, 'property-popup-status')}
         </div>
         <div class="property-popup-type">${escapeHtml(property.label || UNIT_TYPE_LABELS[property.unitType] || property.unitType)}</div>
         <div class="property-popup-addr">${escapeHtml(formatAddress(property.address))}</div>
@@ -1573,10 +1653,7 @@ async function deleteProperty(id) {
       label: 'Desfazer',
       onClick: async () => {
         try {
-          const db = await dbOpen();
-          const tx = db.transaction('properties', 'readwrite');
-          tx.objectStore('properties').add(property);
-          await txDone(tx);
+          await dbAdd(property);
         } catch (err) {
           console.error(err);
           toast('Não foi possível restaurar o imóvel.', { type: 'error' });
@@ -1660,9 +1737,78 @@ function isFormDirty() {
 function updateCoordsHint() {
   const has = $('f_lat').value !== '' && $('f_lng').value !== '';
   $('coordsHint').textContent = has
-    ? 'Posição definida no mapa. Depois de salvar, arraste o pino para ajustar.'
+    ? 'Posição definida. Arraste o pino no mapa para ajustar.'
     : 'Sem posição ainda: use "Localizar endereço no mapa".';
   $('coordsHint').classList.toggle('is-missing', !has);
+  syncFormMap();
+}
+
+/* cadastro em 4 etapas; na 1ª, um mapa ao lado mostra e ajusta a posição */
+const FORM_STEPS = 4;
+let formStep = 0;
+let formMap = null;
+let formPin = null;
+
+function goToFormStep(step, { focus = false } = {}) {
+  if (formBusy) return;
+  formStep = Math.min(FORM_STEPS - 1, Math.max(0, step));
+  const last = formStep === FORM_STEPS - 1;
+  const editing = !!appState.editingPropertyId;
+  $('propertyForm').dataset.step = String(formStep);
+  $('formStepText').textContent = `Etapa ${formStep + 1} de ${FORM_STEPS}`;
+  $('propertyFormEl').querySelectorAll('.form-section').forEach((el) => { el.hidden = Number(el.dataset.step) !== formStep; });
+  $('formSteps').querySelectorAll('button').forEach((el) => {
+    if (Number(el.dataset.step) === formStep) el.setAttribute('aria-current', 'step');
+    else el.removeAttribute('aria-current');
+  });
+  $('formMapAside').hidden = formStep !== 0;
+  $('btnStepBack').hidden = formStep === 0;
+  $('btnStepNext').hidden = last;
+  $('btnStepNext').classList.toggle('ghost', editing);
+  $('btnSaveForm').hidden = !last && !editing; // quem edita salva de qualquer etapa
+  $('propertyFormEl').scrollTop = 0;
+  syncFormMap();
+  if (focus && !coarsePointer.matches) {
+    const first = $('propertyFormEl').querySelector('.form-section:not([hidden]) :is(input, select, textarea):not([type=hidden], :disabled)');
+    if (first) first.focus({ preventScroll: true });
+  }
+}
+
+function setFormPosition({ lat, lng }) {
+  $('f_lat').value = lat.toFixed(7);
+  $('f_lng').value = lng.toFixed(7);
+  clearFieldError('coordinates');
+  updateCoordsHint();
+}
+
+function initFormMap() {
+  formMap = L.map('formMap', { minZoom: 3, maxZoom: 19 });
+  const raster = createRasterBase();
+  const vector = vectorBaseWorks ? createVectorBase() : null;
+  formMap.setView(map.getCenter(), map.getZoom());
+  if (vector) {
+    vector.addTo(formMap);
+    watchVectorBase(vector, () => swapToRaster(formMap, vector, raster));
+  } else raster.addTo(formMap);
+  formMap.on('click', (e) => {
+    const point = e.latlng.wrap();
+    setFormPosition(point);
+    prefillAddressFromCoords(point.lat, point.lng); // só preenche o que estiver em branco
+  });
+  new ResizeObserver(() => formMap.invalidateSize()).observe($('formMap'));
+}
+
+function syncFormMap() {
+  if (formStep !== 0 || !$('propertyForm').classList.contains('open')) return;
+  if (!formMap) initFormMap();
+  formMap.invalidateSize({ animate: false });
+  const coords = cleanCoords([$('f_lat').value, $('f_lng').value]);
+  if (formPin) { formPin.remove(); formPin = null; }
+  if (!coords) { formMap.setView(map.getCenter(), map.getZoom(), { animate: false }); return; }
+  formPin = L.marker(coords, { draggable: true, icon: buildMarkerIcon($('f_status').value, $('f_unitType').value), alt: 'Posição do imóvel' })
+    .on('dragend', () => setFormPosition(formPin.getLatLng().wrap()))
+    .addTo(formMap);
+  if (!formMap.getBounds().pad(-0.1).contains(coords) || formMap.getZoom() < 15) formMap.setView(coords, 16, { animate: false });
 }
 
 function openPropertyForm(coords, existingProperty) {
@@ -1716,10 +1862,9 @@ function openPropertyForm(coords, existingProperty) {
   $('propertyForm').setAttribute('aria-hidden', 'false');
   $('propertyForm').inert = false;
   $('formBackdrop').classList.add('show');
-  $('map').classList.add('form-open');
-  $('propertyFormEl').scrollTop = 0;
+  goToFormStep(0);
   formSnapshot = serializeForm();
-  setTimeout(() => $('f_label').focus({ preventScroll: true }), 260);
+  setTimeout(() => { if (formStep === 0) $('f_street').focus({ preventScroll: true }); }, 260);
 }
 
 function closePropertyForm() {
@@ -1727,7 +1872,6 @@ function closePropertyForm() {
   $('propertyForm').setAttribute('aria-hidden', 'true');
   $('propertyForm').inert = true; // fora da tela: tira do Tab e do leitor de tela
   $('formBackdrop').classList.remove('show');
-  $('map').classList.remove('form-open');
   appState.editingPropertyId = null;
   formSession += 1;
   clearGeocodePreview();
@@ -2000,6 +2144,7 @@ function clearFormErrors() {
   errorsEl.textContent = '';
   errorsEl.classList.remove('show');
   Object.keys(FIELD_IDS).forEach(clearFieldError);
+  $('formSteps').querySelectorAll('.has-error').forEach((el) => el.classList.remove('has-error'));
 }
 
 function showFormErrors(errors) {
@@ -2018,10 +2163,13 @@ function showFormErrors(errors) {
     const el = field && $(FIELD_IDS[field]);
     if (!el) return;
     el.setAttribute('aria-invalid', 'true');
+    const step = el.closest('.form-section').dataset.step;
+    $('formSteps').querySelector(`[data-step="${step}"]`).classList.add('has-error');
     if (!first) first = el;
   });
   if (first) {
     if (first.id === 'f_totalUnits' || first.id === 'f_availableUnits') $('launchUnitsFields').hidden = false;
+    goToFormStep(Number(first.closest('.form-section').dataset.step));
     first.focus();
     first.scrollIntoView({ block: 'center', behavior: reduceMotion.matches ? 'auto' : 'smooth' });
   }
@@ -2038,6 +2186,8 @@ function setFormBusy(busy) {
 async function savePropertyForm(event) {
   event.preventDefault();
   if (formBusy) return;
+  // Enter no meio de um cadastro novo avança; salvar é só na última etapa
+  if (!appState.editingPropertyId && formStep < FORM_STEPS - 1) { goToFormStep(formStep + 1, { focus: true }); return; }
   if (pendingPhotos || $('btnGeocodeAddress').disabled || $('btnGeocodeCondo').disabled) {
     showFormErrors([{ message: 'Aguarde o processamento das fotos ou a busca do endereço antes de salvar.' }]);
     return;
@@ -2270,10 +2420,44 @@ function syncFilterUi() {
     const want = value == null ? '' : String(value);
     if (input.value !== want) input.value = want; // estado veio do próprio campo: igual, não mexe no cursor
   });
-  $('btnResetFilters').hidden = !hasActiveFilters(filterState);
+  const active = hasActiveFilters(filterState);
+  document.querySelectorAll('.reset-link[data-action="reset-filters"]').forEach((el) => { el.hidden = !active; });
+  syncQuickFilters();
   const advCount = advancedFiltersActiveCount(filterState);
   $('advCount').hidden = advCount === 0;
   $('advCount').textContent = String(advCount);
+  const count = activeFilterCount(filterState);
+  $('filterCount').hidden = count === 0;
+  $('filterCount').textContent = String(count);
+}
+
+// a lateral de filtros começa recolhida: o número no botão "Filtrar" avisa o que está ativo lá dentro
+function activeFilterCount(state) {
+  const f = cleanFilters(state);
+  return advancedFiltersActiveCount(f) + [
+    f.dealType !== 'ambos', f.unitTypes.length > 0, f.status.length > 0, f.priceMin != null || f.priceMax != null, f.roomsMin != null
+  ].filter(Boolean).length;
+}
+
+function syncQuickFilters() {
+  const { dealType, status, priceMax } = cleanFilters(filterState);
+  const price = priceMax == null ? '' : String(priceMax);
+  $('quickDeal').value = dealType;
+  $('quickStatus').value = status.length > 1 ? 'varios' : status[0] || '';
+  $('quickPrice').value = [...$('quickPrice').options].some((o) => o.value === price) ? price : 'outro';
+  $('quickDeal').classList.toggle('on', dealType !== 'ambos');
+  $('quickStatus').classList.toggle('on', status.length > 0);
+  $('quickPrice').classList.toggle('on', priceMax != null);
+}
+
+function initQuickFilters() {
+  const bind = (id, patch) => $(id).addEventListener('change', (e) => {
+    filterState = { ...filterState, ...patch(e.target.value) };
+    commitFilters();
+  });
+  bind('quickDeal', (v) => ({ dealType: v }));
+  bind('quickStatus', (v) => ({ status: v ? [v] : [] }));
+  bind('quickPrice', (v) => ({ priceMax: v }));
 }
 
 function commitFilters() {
@@ -2289,6 +2473,7 @@ function setFilters(partial = {}) {
 
 function initFilterUi() {
   renderFilterControls();
+  initQuickFilters();
   $('filterPanel').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-filter-key]');
     if (!btn) return;
@@ -2333,12 +2518,52 @@ function applyFilters(rawFilters) {
   });
   const count = filtered.length.toLocaleString('pt-BR');
   $('resultCount').textContent = filtered.length === 1 ? '1 imóvel encontrado' : `${count} imóveis encontrados`;
-  if (appState.mapMode === 'condominio') renderCondoMarkers();
+  if (appState.mapMode === 'condominio') {
+    renderCondoMarkers();
+    if ($('shell').dataset.view === 'mapa') { renderCondoList(); renderMapKpis(filtered.length); return; }
+  }
   renderList(filtered);
   renderMapKpis(filtered.length);
 }
 
 /* === SECTION: LIST === */
+// item da lista e pino abertos andam juntos: clicar em um marca o outro
+let selectedListId = null;
+
+function markListSelection(id, { scroll = false } = {}) {
+  selectedListId = id;
+  $('listItems').querySelectorAll('.list-item').forEach((el) => {
+    const selected = el.dataset.id === id;
+    el.classList.toggle('selected', selected);
+    if (selected && scroll) el.scrollIntoView({ block: 'nearest', behavior: reduceMotion.matches ? 'auto' : 'smooth' });
+  });
+}
+
+function renderCondoList() {
+  const condos = appState.condos.filter((c) => condoMarkersById[c.id]);
+  $('resultCount').textContent = plural(condos.length, 'condomínio', 'condomínios');
+  $('listItems').innerHTML = condos.map((c) => {
+    const units = appState.properties.filter((p) => p.condoId === c.id);
+    const available = units.filter((p) => p.status === 'disponivel').length;
+    const photo = photoUrls(c)[0] || units.map((p) => photoUrls(p)[0]).find(Boolean);
+    return `<article class="list-item" data-action="focus-condo" data-id="${escapeHtml(c.id)}">
+      ${photo
+        ? `<img src="${escapeHtml(photo)}" class="list-item-photo" alt="" loading="lazy">`
+        : `<div class="list-item-photo list-item-photo-empty">${ICONS.building}</div>`}
+      <div class="list-item-body">
+        <button type="button" class="list-item-title" data-action="focus-condo" data-id="${escapeHtml(c.id)}">${escapeHtml(c.name)}</button>
+        <div class="list-item-addr">${escapeHtml(c.address.neighborhood || c.address.city || '-')}</div>
+        <div class="list-item-specs">${available} de ${units.length} disponíveis</div>
+        <span class="list-item-more">Ver unidades</span>
+      </div>
+    </article>`;
+  }).join('') || `<div class="list-empty">
+      <p>${hasActiveFilters(lastFilters) ? 'Nenhum condomínio com esses filtros.' : 'Nenhum condomínio com unidade cadastrada ainda.'}</p>
+      ${hasActiveFilters(lastFilters) ? '<button type="button" class="ghost" data-action="reset-filters">Limpar filtros</button>' : ''}
+    </div>`;
+  markListSelection(selectedListId);
+}
+
 function renderList(properties) {
   const wrap = $('listItems');
   if (!properties.length) {
@@ -2363,7 +2588,7 @@ function renderList(properties) {
       <div class="list-item-body">
         <div class="list-item-top">
           <button type="button" class="list-item-title" data-action="detail" data-id="${id}">${escapeHtml(priceLabelFor(p))}</button>
-          ${statusPillHtml(p.status, 'list-item-status', STATUS_TEXT_COLORS)}
+          ${statusPillHtml(p.status, 'list-item-status')}
         </div>
         <div class="list-item-addr">${escapeHtml(p.label || UNIT_TYPE_LABELS[p.unitType] || p.unitType)} · ${escapeHtml(addr.neighborhood || '-')}</div>
         ${specs ? `<div class="list-item-specs">${specs}</div>` : ''}
@@ -2390,6 +2615,7 @@ function dataUrlToBlob(dataUrl) {
   const m = DATA_URL_RE.exec(dataUrl);
   if (!m) return null;
   try {
+    if (Uint8Array.fromBase64) return new Blob([Uint8Array.fromBase64(m[2])], { type: m[1] }); // bem mais rápido com muitas fotos
     const bin = atob(m[2]);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
@@ -2409,7 +2635,9 @@ function dataUrlToBlob(dataUrl) {
 
 async function photosToBase64(record) {
   const photos = [];
-  for (const blob of record.photos || []) photos.push(await blobToBase64(blob));
+  for (const photo of record.photos || []) {
+    photos.push(await blobToBase64(photo instanceof Blob ? photo : await (await fetch(blobUrl(photo))).blob()));
+  }
   return { ...record, photos };
 }
 
@@ -2435,7 +2663,7 @@ async function exportBackup() {
     document.body.append(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setTimeout(() => URL.revokeObjectURL(url), 60000); // no programa, a janela "Salvar como" pode ficar aberta um tempo
     toast(`Backup exportado: ${plural(properties.length, 'imóvel', 'imóveis')} e ${plural(condos.length, 'condomínio', 'condomínios')}.${skipped ? ` Atenção: ${plural(skipped, 'registro ilegível ficou', 'registros ilegíveis ficaram')} de fora.` : ''}`, skipped ? { type: 'error', duration: 10000 } : { type: 'ok' });
   } catch (err) {
     console.error(err);
@@ -2533,7 +2761,7 @@ function setSidebarCollapsed(collapsed, { persist = true } = {}) {
   if (collapsed) { if (sb.style.width) sb.dataset.w = sb.style.width; sb.style.width = ''; } else { sb.style.width = sb.dataset.w || ''; }
   sb.classList.toggle('collapsed', collapsed);
   $('btnCollapseSidebar').classList.toggle('collapsed', collapsed);
-  const label = collapsed ? 'Mostrar filtros' : 'Ocultar filtros';
+  const label = collapsed ? 'Mostrar lateral' : 'Ocultar lateral';
   $('btnCollapseSidebar').title = label;
   $('btnCollapseSidebar').setAttribute('aria-label', label);
   $('btnCollapseSidebar').setAttribute('aria-expanded', String(!collapsed));
@@ -2569,14 +2797,13 @@ function initSidebarResize() {
 
 // apresentação do topo (hero): some com o botão "Ocultar" e fica oculta nas próximas visitas
 function setHeroHidden(hidden, { persist = true } = {}) {
-  $('mapView').classList.toggle('no-hero', hidden);
+  $('shell').classList.toggle('no-hero', hidden);
   if (persist) savePrefs({ heroHidden: hidden });
   if (map) map.invalidateSize();
 }
 
 function showHero() {
   setHeroHidden(false);
-  $('mapView').scrollTop = 0;
   $('btnHideHero').focus({ preventScroll: true });
 }
 
@@ -2590,11 +2817,12 @@ function hideHero() {
 }
 
 function applyLayoutPrefs() {
-  if (prefs.heroHidden === true) setHeroHidden(true, { persist: false });
+  // padrão: lista ao lado do mapa, filtros e apresentação recolhidos; o que a pessoa muda fica guardado
+  if (prefs.heroHidden !== false) setHeroHidden(true, { persist: false });
   const width = Number(prefs.sidebarWidth);
   if (width >= 260 && width <= 600) $('sidebar').style.width = `${width}px`;
-  if (prefs.sidebarCollapsed && !narrowMq.matches) setSidebarCollapsed(true, { persist: false });
-  setListHidden(!(prefs.listVisible && !narrowMq.matches));
+  if (prefs.sidebarCollapsed !== false && !narrowMq.matches) setSidebarCollapsed(true, { persist: false });
+  setListHidden(!(prefs.listVisible !== false && !narrowMq.matches));
 }
 
 /* === SECTION: ACTIONS (delegação) === */
@@ -2604,7 +2832,17 @@ const ACTIONS = {
   delete: (el) => deleteProperty(el.dataset.id),
   simulate: (el) => { const p = findProperty(el.dataset.id); if (p) simulateFinancing(p); },
   units: (el) => adjustAvailableUnits(el.dataset.id, Number(el.dataset.delta) || 0),
-  'focus-map': (el) => { focusPropertyOnMap(el.dataset.id); if (narrowMq.matches) setListHidden(true); },
+  'focus-map': (el) => {
+    if (currentRoute.view === 'imoveis') { openPropertyDetail(el.dataset.id); return; }
+    focusPropertyOnMap(el.dataset.id);
+    if (narrowMq.matches) setListHidden(true);
+  },
+  'focus-condo': (el) => {
+    const marker = condoMarkersById[el.dataset.id];
+    if (!marker) return;
+    if (narrowMq.matches) setListHidden(true);
+    focusMarker(marker);
+  },
   agenciar: (el) => registerAgencyRequest(el.dataset.id),
   'condo-gallery': (el) => condoGalleryStep(el, Number(el.dataset.delta) || 0),
   'detail-photo': (el) => {
@@ -2675,6 +2913,12 @@ function bindUi() {
     btn.classList.toggle('off', !poiEnabled[btn.dataset.key]);
     btn.setAttribute('aria-pressed', String(poiEnabled[btn.dataset.key]));
   });
+  map.on('popupopen popupclose', (e) => {
+    const content = e.popup.getElement();
+    const record = content && content.querySelector('[data-condo-id], [data-id]');
+    if (!record) return;
+    markListSelection(e.type === 'popupopen' ? record.dataset.condoId || record.dataset.id : null, { scroll: true });
+  });
   $('btnAmenityToggle').addEventListener('click', () => {
     $('btnAmenityToggle').setAttribute('aria-expanded', String($('amenityBox').classList.toggle('open')));
   });
@@ -2688,17 +2932,22 @@ function bindUi() {
     openPropertyForm([e.latlng.lat, e.latlng.lng], null);
     prefillAddressFromCoords(e.latlng.lat, e.latlng.lng);
   });
-  new ResizeObserver(() => map.invalidateSize()).observe($('map'));
+  new ResizeObserver(([entry]) => {
+    map.invalidateSize();
+    $('map').style.setProperty('--map-h', `${Math.round(entry.contentRect.height)}px`); // a foto do popup encolhe em mapa baixo
+  }).observe($('map'));
 
   // cabeçalho e navegação
+  $('tabList').addEventListener('click', () => navigate('#/imoveis'));
   $('tabMap').addEventListener('click', () => navigate('#/mapa'));
   $('tabDashboard').addEventListener('click', () => navigate('#/painel'));
   $('tabFinancing').addEventListener('click', () => navigate('#/financiamento'));
+  document.querySelectorAll('.explore-item').forEach((el) => el.addEventListener('click', () => navigate(`#/${el.dataset.view}`)));
   $('btnDetailBack').addEventListener('click', leaveDetail);
   $('btnAddProperty').addEventListener('click', startAddMode);
   $('btnAddCancel').addEventListener('click', () => setAddMode(false));
   $('btnAddByAddress').addEventListener('click', () => { setAddMode(false); openPropertyForm(null, null); });
-  $('quickSearch').addEventListener('input', () => { if (currentRoute.view !== 'mapa') navigate('#/mapa'); });
+  $('quickSearch').addEventListener('input', () => { if (VIEW_IDS[currentRoute.view] !== 'mapView') navigate('#/mapa'); });
   // placeholder longo cortava no celular ("Buscar ende"); aria-label segue descrevendo o campo
   const searchPlaceholder = $('quickSearch').placeholder;
   const narrowScreen = window.matchMedia('(max-width: 599px)');
@@ -2707,6 +2956,7 @@ function bindUi() {
   syncSearchPlaceholder();
   $('btnExport').addEventListener('click', exportBackup);
   $('btnImport').addEventListener('click', () => $('importFileInput').click());
+  $('userMenu').addEventListener('click', (e) => { if (e.target.closest('button')) $('userMenu').hidePopover(); });
   $('importFileInput').addEventListener('change', (e) => {
     const file = e.target.files[0];
     if (file) importBackup(file);
@@ -2716,6 +2966,12 @@ function bindUi() {
   // formulário
   $('propertyFormEl').addEventListener('submit', savePropertyForm);
   $('btnCancelForm').addEventListener('click', requestCloseForm);
+  $('btnStepBack').addEventListener('click', () => goToFormStep(formStep - 1, { focus: true }));
+  $('btnStepNext').addEventListener('click', () => goToFormStep(formStep + 1, { focus: true }));
+  $('formSteps').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-step]');
+    if (btn) goToFormStep(Number(btn.dataset.step));
+  });
   $('formBackdrop').addEventListener('click', requestCloseForm);
   $('btnGeocodeAddress').addEventListener('click', () => geocodeAddress('f'));
   $('btnGeocodeCondo').addEventListener('click', () => geocodeAddress('c'));
@@ -2776,10 +3032,41 @@ function showLoadError(err) {
   const banner = document.createElement('div');
   banner.className = 'load-error';
   banner.setAttribute('role', 'alert');
-  banner.textContent = window.indexedDB
+  if (desktop) banner.textContent = 'Não foi possível ler o arquivo de dados. Feche o programa e abra de novo; nada foi apagado.';
+  else banner.textContent = window.indexedDB
     ? 'Não foi possível carregar os dados salvos. Recarregue a página; se continuar, exporte um backup em outro navegador.'
     : 'Este navegador não tem o armazenamento necessário (IndexedDB). Use Chrome, Firefox, Edge ou Safari atualizados.';
   document.body.prepend(banner);
+}
+
+/* === SECTION: PROGRAMA WINDOWS === */
+function initDesktop() {
+  // cadastro pela metade segura o fechamento da janela (no programa) ou da aba (na web)
+  window.addEventListener('beforeunload', (e) => {
+    if (isFormDirty()) e.preventDefault();
+  });
+  if (!desktop) {
+    $('appInfo').textContent = 'Os dados ficam só neste navegador. Exporte um backup de vez em quando.';
+    return;
+  }
+  document.documentElement.classList.add('desktop');
+  $('btnOpenFolder').hidden = false;
+  $('btnOpenFolder').addEventListener('click', () => {
+    desktop.abrirPasta().catch(() => toast('Não foi possível abrir a pasta dos dados.', { type: 'error' }));
+  });
+  desktop.info().then(({ versao }) => {
+    $('appInfo').textContent = `Versão ${versao}. Os dados ficam neste computador, com uma cópia por dia.`;
+  }).catch(console.error);
+}
+
+async function warnIfRecovered() {
+  if (!desktop) return;
+  const { recuperadoDe } = await desktop.carregar();
+  if (!recuperadoDe) return;
+  const day = /(\d{4})-(\d{2})-(\d{2})/.exec(recuperadoDe);
+  toast(day
+    ? `O arquivo de dados estava danificado. Recuperei a cópia de ${day[3]}/${day[2]}/${day[1]}; confira os cadastros mais recentes.`
+    : 'O arquivo de dados estava danificado e não há cópia para recuperar. O arquivo antigo foi guardado na pasta dos dados.', { type: 'error', duration: 30000 });
 }
 
 /* === SECTION: BOOT === */
@@ -2792,6 +3079,7 @@ function showLoadError(err) {
   initActions();
   initFilterUi();
   applyLayoutPrefs();
+  initDesktop();
   syncPoiLayers();
   if (map.getZoom() < POI_MIN_ZOOM) setPoiStatus('zoom'); else fetchAndRenderPois();
   window.addEventListener('hashchange', onHashChange);
@@ -2804,6 +3092,7 @@ function showLoadError(err) {
       appState.loaded = true;
       if (prefs.mapMode === 'condominio') setMapMode('condominio', { persist: false });
       renderRoute();
+      return warnIfRecovered();
     })
     .catch(showLoadError);
 })();
