@@ -1,0 +1,25 @@
+{
+  "name": "bailiot-mdi",
+  "productName": "Bailiot MDI",
+  "version": "2.0.0",
+  "description": "Mapa de imóveis, painel de vendas e simulador de financiamento em um programa para Windows.",
+  "author": "uvrzx",
+  "license": "UNLICENSED",
+  "private": true,
+  "type": "module",
+  "main": "src/main.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test testes/dados.test.js",
+    "test:e2e": "playwright test --trace off",
+    "dist": "electron-builder --win"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}
