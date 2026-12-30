@@ -114,6 +114,7 @@ class Mapa(unittest.TestCase):
         return t
 
     def abre_cadastro(self):
+        """Preenche as etapas do cadastro e para na última, a das fotos."""
         p = self.pagina
         p.locator("#btnAddProperty").click()
         livre = p.evaluate("""() => {
@@ -125,9 +126,11 @@ class Mapa(unittest.TestCase):
         }""")
         p.mouse.click(*livre)
         espera(p, "document.getElementById('propertyForm').classList.contains('open')")
-        p.locator("#f_label").fill("Casa Teste")
         p.locator("#f_street").fill("Rua A")  # não depender da resposta do serviço de endereço
-        p.locator("#f_salePrice").fill("450000")
+        for campo, valor in (("#f_label", "Casa Teste"), ("#f_salePrice", "450000")):
+            p.locator("#btnStepNext").click()
+            p.locator(campo).fill(valor)
+        p.locator("#btnStepNext").click()
 
     def test_abre_sem_erro_no_computador_e_no_celular(self):
         for largura, altura in ((1366, 850), (390, 780)):
@@ -136,6 +139,7 @@ class Mapa(unittest.TestCase):
                     p = self.abre(tela, largura, altura)
                     caixa = p.locator(essencial).first.bounding_box()
                     self.assertTrue(caixa and caixa["width"] > 100 and caixa["height"] > 20, f"{essencial} não aparece: {caixa}")
+                    self.assertTrue(0 <= caixa["x"] and caixa["x"] + caixa["width"] <= largura + 1, f"{essencial} fora da tela: {caixa}")
                     self.assertLessEqual(p.evaluate("document.documentElement.scrollWidth - innerWidth"), 0, "rola de lado")
                     p.context.close()
 
@@ -162,7 +166,9 @@ class Mapa(unittest.TestCase):
         espera(p, "appState.loaded === true")
         [salvo] = p.evaluate(BANCO)["imoveis"]
         self.assertEqual((salvo["label"], salvo["address"]["street"], salvo["salePrice"]), ("Casa Teste", "Rua A", 450000))
-        self.assertEqual(len(set(salvo["photos"])), 3, "fotos perdidas ou repetidas")
+        self.assertEqual((len(salvo["photos"]), len(set(salvo["photos"]))), (3, 3), "fotos perdidas ou repetidas")
+        p.locator("#tabList").click()
+        p.get_by_text("Casa Teste").locator("visible=true").first.wait_for()
 
     def test_excluir_pelo_botao_e_desfazer_devolve_o_mesmo_imovel(self):
         self.importa({"version": 2, "properties": [imovel("a1", photos=[data_url(FOTO_CASA)])], "condos": []})
@@ -177,15 +183,17 @@ class Mapa(unittest.TestCase):
 
     def test_backup_vai_e_volta(self):
         condo = {"id": "c1", "name": "Ed. Um", "address": imovel("x")["address"], "coordinates": [-27.6, -48.5],
-                 "photos": [data_url(FOTO_PREDIO)], "createdAt": 1, "updatedAt": 1}
-        self.importa({"version": 2, "condos": [condo], "properties": [
-            imovel("a1", photos=[data_url(FOTO_CASA)], condoId="c1"), imovel("a2", dealType="aluguel", salePrice=0, rentPrice=2500)]})
+                 "photos": [data_url(FOTO_PREDIO)], "monthlyFee": 450}
+        casa = imovel("a1", photos=[data_url(FOTO_CASA)], condoId="c1")
+        aluguel = imovel("a2", dealType="aluguel", salePrice=0, rentPrice=2500)
+        self.importa({"version": 2, "condos": [condo], "properties": [casa, aluguel]})
         antes = self.pagina.evaluate(BANCO)
         # confere contra o que entrou: comparar só ida com volta esconderia uma perda igual nas duas
-        a1, a2 = antes["imoveis"]
-        self.assertEqual((a1["condoId"], a1["salePrice"], a1["photos"]), ("c1", 500000, [",".join(map(str, FOTO_CASA))]))
-        self.assertEqual((a2["dealType"], a2["rentPrice"], a2["coordinates"]), ("aluguel", 2500, [-27.6, -48.5]))
-        self.assertEqual((antes["condos"][0]["name"], antes["condos"][0]["photos"]), ("Ed. Um", [",".join(map(str, FOTO_PREDIO))]))
+        em_bytes = lambda foto: ",".join(map(str, foto))
+        for entrou, salvo, fotos in ((casa, antes["imoveis"][0], [em_bytes(FOTO_CASA)]), (aluguel, antes["imoveis"][1], []), (condo, antes["condos"][0], [em_bytes(FOTO_PREDIO)])):
+            endereco = {k: v for k, v in salvo["address"].items() if k in entrou["address"]}
+            self.assertEqual({**{k: salvo[k] for k in entrou}, "address": endereco}, {**entrou, "photos": fotos})
+        self.pagina.locator("#btnUserMenu").click()
         with self.pagina.expect_download() as d:
             self.pagina.locator("#btnExport").click()
         backup = json.loads(pathlib.Path(d.value.path()).read_text(encoding="utf-8"))
@@ -202,13 +210,15 @@ class Mapa(unittest.TestCase):
         self.assertIn("2 registros", aviso)
         self.assertIn("1 foto", aviso)
         self.assertEqual([i["id"] for i in self.pagina.evaluate(BANCO)["imoveis"]], ["b1", "b2"])
-        self.pagina.locator("#btnToggleList").click()
+        self.pagina.locator("#tabList").click()
         self.pagina.get_by_text(veneno).locator("visible=true").first.wait_for()
         self.assertIsNone(self.pagina.evaluate("window.invadiu ?? null"))
 
     def test_proposta_aberta_no_mapa_calcula_e_acusa_diferenca(self):
         self.pagina.locator("#tabFinancing").click()
         p = self.pagina.frame_locator("#financingFrame")
+        for secao in ("Ato & Risco", "Parcelamento dentro da obra"):
+            p.locator("summary", has_text=secao).click()
         for campo, valor in (("VI", "300.000"), ("financiamento", "240.000,00"), ("ato", "10000"), ("parcelas_obra", "40")):
             p.locator(f'[data-field="{campo}"]').fill(valor)
             p.locator(f'[data-field="{campo}"]').blur()
@@ -218,7 +228,7 @@ class Mapa(unittest.TestCase):
         p.get_by_text("Fecha exatamente com o valor do imóvel.").first.wait_for()
         p.locator('[data-field="ato"]').fill("70.000")
         p.locator('[data-field="ato"]').blur()
-        self.assertIn("10.000,00: revisar", saida("checksum_note"))
+        self.assertEqual(saida("checksum_note"), "Diferença de R$ 10.000,00: revisar.")
 
 
 if __name__ == "__main__":
