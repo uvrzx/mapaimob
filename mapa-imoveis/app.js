@@ -18,8 +18,7 @@ const MAX_PHOTOS = 20;
 const NOMINATIM_URL = 'https://nominatim.openstreetmap.org';
 // cores de status da marca (design.md): vendido fica neutro para não competir com o laranja de destaque
 const STATUS_COLORS = { disponivel: '#3E9A62', reservado: '#E2A33A', vendido: '#8A8276', alugado: '#4C7FAF' };
-const STATUS_TEXT_COLORS = { disponivel: '#86D6A3', reservado: '#F2C879', vendido: '#C9C1B5', alugado: '#9CC2E6' }; // texto sobre fundo escuro
-const STATUS_TEXT_COLORS_MAP = { disponivel: '#1F6B3F', reservado: '#7A4E06', vendido: '#5A544A', alugado: '#2D5A85' }; // texto sobre fundo claro (mapa, cards)
+const STATUS_TEXT_COLORS = { disponivel: '#1F6B3F', reservado: '#7A4E06', vendido: '#5A544A', alugado: '#2D5A85' };
 const ICONS = {
   bed: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6M3 18v2M21 18v2M3 12V8a2 2 0 0 1 2-2h4M3 12h18"/></svg>',
   bath: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16a1 1 0 0 1 1 1v2a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5v-2a1 1 0 0 1 1-1z"/><path d="M7 12V6a2 2 0 0 1 2-2c1 0 1.5.5 2 1M4 20v1M18 20v1"/></svg>',
@@ -69,6 +68,7 @@ const POI_MIN_ZOOM = 14;
 
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const narrowMq = window.matchMedia('(max-width: 899px)');
+const coarsePointer = window.matchMedia('(pointer: coarse)'); // no toque, focar um campo abre o teclado por cima
 
 /* === SECTION: UTIL === */
 const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -181,14 +181,14 @@ function photoUrls(record) {
   return (record.photos || []).map(blobUrl).filter(Boolean);
 }
 
-function statusPillStyle(status, textPalette) {
+function statusPillStyle(status) {
   const bg = STATUS_COLORS[status] || '#8A8276';
-  const fg = textPalette[status] || '#5A544A';
+  const fg = STATUS_TEXT_COLORS[status] || '#5A544A';
   return `background:${bg}22;color:${fg};`;
 }
 
-function statusPillHtml(status, className, textPalette) {
-  return `<span class="${className}" style="${statusPillStyle(status, textPalette)}">${escapeHtml(STATUS_LABELS[status] || status)}</span>`;
+function statusPillHtml(status, className) {
+  return `<span class="${className}" style="${statusPillStyle(status)}">${escapeHtml(STATUS_LABELS[status] || status)}</span>`;
 }
 
 function specsHtml(property, keys, { long = false } = {}) {
@@ -767,12 +767,22 @@ function watchVectorBase(vectorLayer, onFail) {
   gl.on('error', (e) => fail(e && e.error ? e.error.message : 'erro'));
 }
 
+let vectorBaseWorks = false; // o mapa do cadastro usa a mesma base que deu certo no principal
+
+function createRasterBase() {
+  return L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: OSM_ATTRIBUTION, maxZoom: 19, className: 'osm-tiles' });
+}
+
+function swapToRaster(target, vectorLayer, rasterLayer) {
+  if (!target.hasLayer(vectorLayer)) return;
+  rasterLayer.addTo(target);
+  // o plugin pode ter um redesenho agendado para o próximo quadro: para de ouvir o mapa e só sai depois dele
+  target.off(vectorLayer.getEvents(), vectorLayer);
+  requestAnimationFrame(() => requestAnimationFrame(() => target.removeLayer(vectorLayer)));
+}
+
 function initBaseLayers() {
-  const rasterLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: OSM_ATTRIBUTION,
-    maxZoom: 19,
-    className: 'osm-tiles'
-  });
+  const rasterLayer = createRasterBase();
   const satelliteLayer = L.tileLayer.wms('https://geofloripa.pmf.sc.gov.br/geoserver/Geoportal/ows', {
     layers: '201601MUN',
     format: 'image/png',
@@ -791,12 +801,10 @@ function initBaseLayers() {
   const fallBack = (reason) => {
     console.warn(`[mapa] vetorial falhou (${reason}); usando OpenStreetMap`);
     control.removeLayer(vectorLayer);
-    if (!map.hasLayer(vectorLayer)) return;
-    rasterLayer.addTo(map);
-    // o plugin pode ter um redesenho agendado para o próximo quadro: para de ouvir o mapa e só sai depois dele
-    map.off(vectorLayer.getEvents(), vectorLayer);
-    requestAnimationFrame(() => requestAnimationFrame(() => map.removeLayer(vectorLayer)));
+    vectorBaseWorks = false;
+    swapToRaster(map, vectorLayer, rasterLayer);
   };
+  vectorBaseWorks = !!startOnVector;
   if (startOnVector) {
     vectorLayer.addTo(map);
     watchVectorBase(vectorLayer, fallBack);
@@ -804,6 +812,7 @@ function initBaseLayers() {
     rasterLayer.addTo(map);
   }
   map.on('baselayerchange', (e) => {
+    vectorBaseWorks = e.layer === vectorLayer;
     savePrefs({ baseLayer: e.layer === rasterLayer ? 'osm' : 'vetorial' });
     if (e.layer === vectorLayer) watchVectorBase(vectorLayer, fallBack);
   });
@@ -1093,9 +1102,15 @@ function removeCondoMarker(id) {
   if (marker) { condoMarkersLayer.removeLayer(marker); delete condoMarkersById[id]; }
 }
 
+// preço, status, quartos etc. são da unidade: o prédio fica se tiver ao menos uma que passe
+function condoHasMatchingUnit(condo) {
+  const unitFilters = { ...lastFilters, query: '', neighborhood: '', amenities: [] };
+  return appState.properties.some((p) => p.condoId === condo.id && matchesFilters(p, appState.condosById, unitFilters));
+}
+
 function renderCondoMarkers() {
   appState.condos.forEach((condo) => {
-    if (!condoMatchesFilters(condo, lastFilters)) { removeCondoMarker(condo.id); return; }
+    if (!condoMatchesFilters(condo, lastFilters) || !condoHasMatchingUnit(condo)) { removeCondoMarker(condo.id); return; }
     upsertCondoMarker(condo);
   });
   Object.keys(condoMarkersById).forEach((id) => { if (!appState.condosById[id]) removeCondoMarker(id); });
@@ -1117,6 +1132,7 @@ function setMapMode(mode, { persist = true } = {}) {
     condoMarkersLayer.remove();
     markersLayer.addTo(map);
   }
+  applyFilters(lastFilters); // a lista e a contagem acompanham o modo
   if (persist) savePrefs({ mapMode: next });
 }
 
@@ -1180,6 +1196,7 @@ function showView(view) {
   if (view === 'mapa') requestAnimationFrame(() => map.invalidateSize());
   else { setDrawer(false); setAddMode(false); }
   if (view === 'financiamento') ensureFinancingFrame();
+  if (appState.loaded && VIEW_IDS[view] === 'mapView') applyFilters(lastFilters); // "Imóveis" lista sempre unidades
 }
 
 function renderRoute() {
@@ -1302,7 +1319,7 @@ function renderDetail(property) {
   $('detailAddress').textContent = formatAddress(addr, { withCity: true });
   $('detailPrice').textContent = priceLabelFor(property);
   $('detailStatus').textContent = STATUS_LABELS[property.status] || property.status;
-  $('detailStatus').setAttribute('style', statusPillStyle(property.status, STATUS_TEXT_COLORS));
+  $('detailStatus').setAttribute('style', statusPillStyle(property.status));
   const id = escapeHtml(property.id);
   $('detailActions').innerHTML = [
     `<button type="button" data-action="edit" data-id="${id}">Editar imóvel</button>`,
@@ -1438,7 +1455,7 @@ function renderRecentTable() {
               <td>${escapeHtml(UNIT_TYPE_LABELS[p.unitType] || p.unitType)}</td>
               <td>${escapeHtml(p.agentResponsible || '-')}</td>
               <td class="num">${escapeHtml(priceLabelFor(p))}</td>
-              <td>${statusPillHtml(p.status, 'list-item-status', STATUS_TEXT_COLORS)}</td>
+              <td>${statusPillHtml(p.status, 'list-item-status')}</td>
               <td><button type="button" class="ghost" data-action="detail" data-id="${escapeHtml(p.id)}">Ver</button></td>
             </tr>`).join('')}</tbody>
         </table>
@@ -1447,20 +1464,11 @@ function renderRecentTable() {
 }
 
 /* cards de resumo (KPIs): faixa sob o mapa e topo do painel. A arte de cada um está em arte/card-*.webp */
-const KPI_ICON_PATHS = {
-  all: '<path d="M10 20.5V4.5l8.5-1v17M10 9.5l-5 1.5v9.5M3 20.5h18M13.5 8h1.5M13.5 12h1.5M13.5 16h1.5"/>',
-  disponivel: '<path d="M3.5 11.8 11.8 3.5h8.7v8.7l-8.3 8.3a1.4 1.4 0 0 1-2 0l-6.7-6.7a1.4 1.4 0 0 1 0-2z"/><circle cx="16.2" cy="7.8" r="1.3"/>',
-  reservado: '<rect x="4" y="5.5" width="16" height="15" rx="2.5"/><path d="M4 10.5h16M8.5 3v4M15.5 3v4"/>',
-  vendido: '<circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.2 2.4 2.4 4.6-4.8"/>',
-  alugado: '<circle cx="8" cy="15.5" r="4"/><path d="m11 12.5 8.5-8.5M16.5 7l2.5 2.5M14 9.5l2 2"/>'
-};
-
 function kpiCardHtml(k, { action, title, extraClass = '', pressed = null }) {
   const kind = k.status || 'all';
   const pressedAttr = pressed === null ? '' : ` aria-pressed="${pressed}"`;
   const dot = k.status ? `<span class="dot" style="background:${STATUS_COLORS[k.status]};"></span>` : '';
-  return `<button type="button" class="kpi-card surface-light${extraClass}${pressed ? ' active' : ''}" data-action="${action}" data-status="${escapeHtml(k.status)}" title="${escapeHtml(title)}"${pressedAttr}>
-      <span class="kpi-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${KPI_ICON_PATHS[kind]}</svg></span>
+  return `<button type="button" class="kpi-card${extraClass}${pressed ? ' active' : ''}" data-action="${action}" data-status="${escapeHtml(k.status)}" title="${escapeHtml(title)}"${pressedAttr}>
       <span class="kpi-value">${Number(k.value).toLocaleString('pt-BR')}</span>
       <span class="kpi-label">${dot}${escapeHtml(k.label)}</span>
       <span class="kpi-art" data-kind="${kind}"></span>
@@ -1492,6 +1500,25 @@ function renderMapKpis(filteredCount) {
   }
 }
 
+function renderLaunches() {
+  const launches = appState.properties.filter((p) => p.isLaunch);
+  $('dashLaunches').innerHTML = launches.length ? `<section class="launches">
+      <h2 class="launches-head">Lançamentos</h2>
+      <div class="launch-grid">${launches.map((p, i) => {
+    const photo = photoUrls(p)[0];
+    const total = Number(p.totalUnits) || 0;
+    const available = Number(p.availableUnits) || 0;
+    return `<button type="button" class="launch-item" data-action="detail" data-id="${escapeHtml(p.id)}">
+          ${photo ? `<img class="launch-photo" src="${escapeHtml(photo)}" alt="" loading="lazy">` : `<span class="launch-photo list-item-photo-empty">${ICONS.building}</span>`}
+          <span class="launch-num" aria-hidden="true">${String(i + 1).padStart(2, '0')}</span>
+          <strong>${escapeHtml(p.label || (p.address && p.address.neighborhood) || 'Lançamento')}</strong>
+          <span>${available} de ${total} disponíveis · ${escapeHtml(priceLabelFor(p))}</span>
+          <progress value="${available}" max="${Math.max(1, total)}" aria-label="Unidades disponíveis"></progress>
+        </button>`;
+  }).join('')}</div>
+    </section>` : '';
+}
+
 function renderDashboard() {
   const props = appState.properties;
   const countByStatus = (s) => props.filter((p) => p.status === s).length;
@@ -1501,6 +1528,7 @@ function renderDashboard() {
   const empty = props.length === 0;
   $('dashEmpty').hidden = !empty;
   $('dashGrid').hidden = empty;
+  renderLaunches();
   if (empty) return;
   renderSalesCard();
   renderLaunchCard();
@@ -1531,7 +1559,7 @@ function buildPopupHtml(property) {
       <div class="property-popup-body">
         <div class="property-popup-top">
           <strong class="property-popup-price">${escapeHtml(priceLabelFor(property))}</strong>
-          ${statusPillHtml(property.status, 'property-popup-status', STATUS_TEXT_COLORS_MAP)}
+          ${statusPillHtml(property.status, 'property-popup-status')}
         </div>
         <div class="property-popup-type">${escapeHtml(property.label || UNIT_TYPE_LABELS[property.unitType] || property.unitType)}</div>
         <div class="property-popup-addr">${escapeHtml(formatAddress(property.address))}</div>
@@ -1709,9 +1737,78 @@ function isFormDirty() {
 function updateCoordsHint() {
   const has = $('f_lat').value !== '' && $('f_lng').value !== '';
   $('coordsHint').textContent = has
-    ? 'Posição definida no mapa. Depois de salvar, arraste o pino para ajustar.'
+    ? 'Posição definida. Arraste o pino no mapa para ajustar.'
     : 'Sem posição ainda: use "Localizar endereço no mapa".';
   $('coordsHint').classList.toggle('is-missing', !has);
+  syncFormMap();
+}
+
+/* cadastro em 4 etapas; na 1ª, um mapa ao lado mostra e ajusta a posição */
+const FORM_STEPS = 4;
+let formStep = 0;
+let formMap = null;
+let formPin = null;
+
+function goToFormStep(step, { focus = false } = {}) {
+  if (formBusy) return;
+  formStep = Math.min(FORM_STEPS - 1, Math.max(0, step));
+  const last = formStep === FORM_STEPS - 1;
+  const editing = !!appState.editingPropertyId;
+  $('propertyForm').dataset.step = String(formStep);
+  $('formStepText').textContent = `Etapa ${formStep + 1} de ${FORM_STEPS}`;
+  $('propertyFormEl').querySelectorAll('.form-section').forEach((el) => { el.hidden = Number(el.dataset.step) !== formStep; });
+  $('formSteps').querySelectorAll('button').forEach((el) => {
+    if (Number(el.dataset.step) === formStep) el.setAttribute('aria-current', 'step');
+    else el.removeAttribute('aria-current');
+  });
+  $('formMapAside').hidden = formStep !== 0;
+  $('btnStepBack').hidden = formStep === 0;
+  $('btnStepNext').hidden = last;
+  $('btnStepNext').classList.toggle('ghost', editing);
+  $('btnSaveForm').hidden = !last && !editing; // quem edita salva de qualquer etapa
+  $('propertyFormEl').scrollTop = 0;
+  syncFormMap();
+  if (focus && !coarsePointer.matches) {
+    const first = $('propertyFormEl').querySelector('.form-section:not([hidden]) :is(input, select, textarea):not([type=hidden], :disabled)');
+    if (first) first.focus({ preventScroll: true });
+  }
+}
+
+function setFormPosition({ lat, lng }) {
+  $('f_lat').value = lat.toFixed(7);
+  $('f_lng').value = lng.toFixed(7);
+  clearFieldError('coordinates');
+  updateCoordsHint();
+}
+
+function initFormMap() {
+  formMap = L.map('formMap', { minZoom: 3, maxZoom: 19 });
+  const raster = createRasterBase();
+  const vector = vectorBaseWorks ? createVectorBase() : null;
+  formMap.setView(map.getCenter(), map.getZoom());
+  if (vector) {
+    vector.addTo(formMap);
+    watchVectorBase(vector, () => swapToRaster(formMap, vector, raster));
+  } else raster.addTo(formMap);
+  formMap.on('click', (e) => {
+    const point = e.latlng.wrap();
+    setFormPosition(point);
+    prefillAddressFromCoords(point.lat, point.lng); // só preenche o que estiver em branco
+  });
+  new ResizeObserver(() => formMap.invalidateSize()).observe($('formMap'));
+}
+
+function syncFormMap() {
+  if (formStep !== 0 || !$('propertyForm').classList.contains('open')) return;
+  if (!formMap) initFormMap();
+  formMap.invalidateSize({ animate: false });
+  const coords = cleanCoords([$('f_lat').value, $('f_lng').value]);
+  if (formPin) { formPin.remove(); formPin = null; }
+  if (!coords) { formMap.setView(map.getCenter(), map.getZoom(), { animate: false }); return; }
+  formPin = L.marker(coords, { draggable: true, icon: buildMarkerIcon($('f_status').value, $('f_unitType').value), alt: 'Posição do imóvel' })
+    .on('dragend', () => setFormPosition(formPin.getLatLng().wrap()))
+    .addTo(formMap);
+  if (!formMap.getBounds().pad(-0.1).contains(coords) || formMap.getZoom() < 15) formMap.setView(coords, 16, { animate: false });
 }
 
 function openPropertyForm(coords, existingProperty) {
@@ -1765,10 +1862,9 @@ function openPropertyForm(coords, existingProperty) {
   $('propertyForm').setAttribute('aria-hidden', 'false');
   $('propertyForm').inert = false;
   $('formBackdrop').classList.add('show');
-  $('map').classList.add('form-open');
-  $('propertyFormEl').scrollTop = 0;
+  goToFormStep(0);
   formSnapshot = serializeForm();
-  setTimeout(() => $('f_label').focus({ preventScroll: true }), 260);
+  setTimeout(() => { if (formStep === 0) $('f_street').focus({ preventScroll: true }); }, 260);
 }
 
 function closePropertyForm() {
@@ -1776,7 +1872,6 @@ function closePropertyForm() {
   $('propertyForm').setAttribute('aria-hidden', 'true');
   $('propertyForm').inert = true; // fora da tela: tira do Tab e do leitor de tela
   $('formBackdrop').classList.remove('show');
-  $('map').classList.remove('form-open');
   appState.editingPropertyId = null;
   formSession += 1;
   clearGeocodePreview();
@@ -2049,6 +2144,7 @@ function clearFormErrors() {
   errorsEl.textContent = '';
   errorsEl.classList.remove('show');
   Object.keys(FIELD_IDS).forEach(clearFieldError);
+  $('formSteps').querySelectorAll('.has-error').forEach((el) => el.classList.remove('has-error'));
 }
 
 function showFormErrors(errors) {
@@ -2067,10 +2163,13 @@ function showFormErrors(errors) {
     const el = field && $(FIELD_IDS[field]);
     if (!el) return;
     el.setAttribute('aria-invalid', 'true');
+    const step = el.closest('.form-section').dataset.step;
+    $('formSteps').querySelector(`[data-step="${step}"]`).classList.add('has-error');
     if (!first) first = el;
   });
   if (first) {
     if (first.id === 'f_totalUnits' || first.id === 'f_availableUnits') $('launchUnitsFields').hidden = false;
+    goToFormStep(Number(first.closest('.form-section').dataset.step));
     first.focus();
     first.scrollIntoView({ block: 'center', behavior: reduceMotion.matches ? 'auto' : 'smooth' });
   }
@@ -2087,6 +2186,8 @@ function setFormBusy(busy) {
 async function savePropertyForm(event) {
   event.preventDefault();
   if (formBusy) return;
+  // Enter no meio de um cadastro novo avança; salvar é só na última etapa
+  if (!appState.editingPropertyId && formStep < FORM_STEPS - 1) { goToFormStep(formStep + 1, { focus: true }); return; }
   if (pendingPhotos || $('btnGeocodeAddress').disabled || $('btnGeocodeCondo').disabled) {
     showFormErrors([{ message: 'Aguarde o processamento das fotos ou a busca do endereço antes de salvar.' }]);
     return;
@@ -2319,10 +2420,44 @@ function syncFilterUi() {
     const want = value == null ? '' : String(value);
     if (input.value !== want) input.value = want; // estado veio do próprio campo: igual, não mexe no cursor
   });
-  $('btnResetFilters').hidden = !hasActiveFilters(filterState);
+  const active = hasActiveFilters(filterState);
+  document.querySelectorAll('.reset-link[data-action="reset-filters"]').forEach((el) => { el.hidden = !active; });
+  syncQuickFilters();
   const advCount = advancedFiltersActiveCount(filterState);
   $('advCount').hidden = advCount === 0;
   $('advCount').textContent = String(advCount);
+  const count = activeFilterCount(filterState);
+  $('filterCount').hidden = count === 0;
+  $('filterCount').textContent = String(count);
+}
+
+// a lateral de filtros começa recolhida: o número no botão "Filtrar" avisa o que está ativo lá dentro
+function activeFilterCount(state) {
+  const f = cleanFilters(state);
+  return advancedFiltersActiveCount(f) + [
+    f.dealType !== 'ambos', f.unitTypes.length > 0, f.status.length > 0, f.priceMin != null || f.priceMax != null, f.roomsMin != null
+  ].filter(Boolean).length;
+}
+
+function syncQuickFilters() {
+  const { dealType, status, priceMax } = cleanFilters(filterState);
+  const price = priceMax == null ? '' : String(priceMax);
+  $('quickDeal').value = dealType;
+  $('quickStatus').value = status.length > 1 ? 'varios' : status[0] || '';
+  $('quickPrice').value = [...$('quickPrice').options].some((o) => o.value === price) ? price : 'outro';
+  $('quickDeal').classList.toggle('on', dealType !== 'ambos');
+  $('quickStatus').classList.toggle('on', status.length > 0);
+  $('quickPrice').classList.toggle('on', priceMax != null);
+}
+
+function initQuickFilters() {
+  const bind = (id, patch) => $(id).addEventListener('change', (e) => {
+    filterState = { ...filterState, ...patch(e.target.value) };
+    commitFilters();
+  });
+  bind('quickDeal', (v) => ({ dealType: v }));
+  bind('quickStatus', (v) => ({ status: v ? [v] : [] }));
+  bind('quickPrice', (v) => ({ priceMax: v }));
 }
 
 function commitFilters() {
@@ -2338,6 +2473,7 @@ function setFilters(partial = {}) {
 
 function initFilterUi() {
   renderFilterControls();
+  initQuickFilters();
   $('filterPanel').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-filter-key]');
     if (!btn) return;
@@ -2382,12 +2518,52 @@ function applyFilters(rawFilters) {
   });
   const count = filtered.length.toLocaleString('pt-BR');
   $('resultCount').textContent = filtered.length === 1 ? '1 imóvel encontrado' : `${count} imóveis encontrados`;
-  if (appState.mapMode === 'condominio') renderCondoMarkers();
+  if (appState.mapMode === 'condominio') {
+    renderCondoMarkers();
+    if ($('shell').dataset.view === 'mapa') { renderCondoList(); renderMapKpis(filtered.length); return; }
+  }
   renderList(filtered);
   renderMapKpis(filtered.length);
 }
 
 /* === SECTION: LIST === */
+// item da lista e pino abertos andam juntos: clicar em um marca o outro
+let selectedListId = null;
+
+function markListSelection(id, { scroll = false } = {}) {
+  selectedListId = id;
+  $('listItems').querySelectorAll('.list-item').forEach((el) => {
+    const selected = el.dataset.id === id;
+    el.classList.toggle('selected', selected);
+    if (selected && scroll) el.scrollIntoView({ block: 'nearest', behavior: reduceMotion.matches ? 'auto' : 'smooth' });
+  });
+}
+
+function renderCondoList() {
+  const condos = appState.condos.filter((c) => condoMarkersById[c.id]);
+  $('resultCount').textContent = plural(condos.length, 'condomínio', 'condomínios');
+  $('listItems').innerHTML = condos.map((c) => {
+    const units = appState.properties.filter((p) => p.condoId === c.id);
+    const available = units.filter((p) => p.status === 'disponivel').length;
+    const photo = photoUrls(c)[0] || units.map((p) => photoUrls(p)[0]).find(Boolean);
+    return `<article class="list-item" data-action="focus-condo" data-id="${escapeHtml(c.id)}">
+      ${photo
+        ? `<img src="${escapeHtml(photo)}" class="list-item-photo" alt="" loading="lazy">`
+        : `<div class="list-item-photo list-item-photo-empty">${ICONS.building}</div>`}
+      <div class="list-item-body">
+        <button type="button" class="list-item-title" data-action="focus-condo" data-id="${escapeHtml(c.id)}">${escapeHtml(c.name)}</button>
+        <div class="list-item-addr">${escapeHtml(c.address.neighborhood || c.address.city || '-')}</div>
+        <div class="list-item-specs">${available} de ${units.length} disponíveis</div>
+        <span class="list-item-more">Ver unidades</span>
+      </div>
+    </article>`;
+  }).join('') || `<div class="list-empty">
+      <p>${hasActiveFilters(lastFilters) ? 'Nenhum condomínio com esses filtros.' : 'Nenhum condomínio com unidade cadastrada ainda.'}</p>
+      ${hasActiveFilters(lastFilters) ? '<button type="button" class="ghost" data-action="reset-filters">Limpar filtros</button>' : ''}
+    </div>`;
+  markListSelection(selectedListId);
+}
+
 function renderList(properties) {
   const wrap = $('listItems');
   if (!properties.length) {
@@ -2412,7 +2588,7 @@ function renderList(properties) {
       <div class="list-item-body">
         <div class="list-item-top">
           <button type="button" class="list-item-title" data-action="detail" data-id="${id}">${escapeHtml(priceLabelFor(p))}</button>
-          ${statusPillHtml(p.status, 'list-item-status', STATUS_TEXT_COLORS)}
+          ${statusPillHtml(p.status, 'list-item-status')}
         </div>
         <div class="list-item-addr">${escapeHtml(p.label || UNIT_TYPE_LABELS[p.unitType] || p.unitType)} · ${escapeHtml(addr.neighborhood || '-')}</div>
         ${specs ? `<div class="list-item-specs">${specs}</div>` : ''}
@@ -2439,6 +2615,7 @@ function dataUrlToBlob(dataUrl) {
   const m = DATA_URL_RE.exec(dataUrl);
   if (!m) return null;
   try {
+    if (Uint8Array.fromBase64) return new Blob([Uint8Array.fromBase64(m[2])], { type: m[1] }); // bem mais rápido com muitas fotos
     const bin = atob(m[2]);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
@@ -2640,11 +2817,12 @@ function hideHero() {
 }
 
 function applyLayoutPrefs() {
-  if (prefs.heroHidden === true) setHeroHidden(true, { persist: false });
+  // padrão: lista ao lado do mapa, filtros e apresentação recolhidos; o que a pessoa muda fica guardado
+  if (prefs.heroHidden !== false) setHeroHidden(true, { persist: false });
   const width = Number(prefs.sidebarWidth);
   if (width >= 260 && width <= 600) $('sidebar').style.width = `${width}px`;
-  if (prefs.sidebarCollapsed && !narrowMq.matches) setSidebarCollapsed(true, { persist: false });
-  setListHidden(!(prefs.listVisible && !narrowMq.matches));
+  if (prefs.sidebarCollapsed !== false && !narrowMq.matches) setSidebarCollapsed(true, { persist: false });
+  setListHidden(!(prefs.listVisible !== false && !narrowMq.matches));
 }
 
 /* === SECTION: ACTIONS (delegação) === */
@@ -2658,6 +2836,12 @@ const ACTIONS = {
     if (currentRoute.view === 'imoveis') { openPropertyDetail(el.dataset.id); return; }
     focusPropertyOnMap(el.dataset.id);
     if (narrowMq.matches) setListHidden(true);
+  },
+  'focus-condo': (el) => {
+    const marker = condoMarkersById[el.dataset.id];
+    if (!marker) return;
+    if (narrowMq.matches) setListHidden(true);
+    focusMarker(marker);
   },
   agenciar: (el) => registerAgencyRequest(el.dataset.id),
   'condo-gallery': (el) => condoGalleryStep(el, Number(el.dataset.delta) || 0),
@@ -2729,6 +2913,12 @@ function bindUi() {
     btn.classList.toggle('off', !poiEnabled[btn.dataset.key]);
     btn.setAttribute('aria-pressed', String(poiEnabled[btn.dataset.key]));
   });
+  map.on('popupopen popupclose', (e) => {
+    const content = e.popup.getElement();
+    const record = content && content.querySelector('[data-condo-id], [data-id]');
+    if (!record) return;
+    markListSelection(e.type === 'popupopen' ? record.dataset.condoId || record.dataset.id : null, { scroll: true });
+  });
   $('btnAmenityToggle').addEventListener('click', () => {
     $('btnAmenityToggle').setAttribute('aria-expanded', String($('amenityBox').classList.toggle('open')));
   });
@@ -2776,6 +2966,12 @@ function bindUi() {
   // formulário
   $('propertyFormEl').addEventListener('submit', savePropertyForm);
   $('btnCancelForm').addEventListener('click', requestCloseForm);
+  $('btnStepBack').addEventListener('click', () => goToFormStep(formStep - 1, { focus: true }));
+  $('btnStepNext').addEventListener('click', () => goToFormStep(formStep + 1, { focus: true }));
+  $('formSteps').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-step]');
+    if (btn) goToFormStep(Number(btn.dataset.step));
+  });
   $('formBackdrop').addEventListener('click', requestCloseForm);
   $('btnGeocodeAddress').addEventListener('click', () => geocodeAddress('f'));
   $('btnGeocodeCondo').addEventListener('click', () => geocodeAddress('c'));

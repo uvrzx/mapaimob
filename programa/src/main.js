@@ -10,7 +10,7 @@ const RAIZ = app.isPackaged ? app.getAppPath() : join(app.getAppPath(), '..');
 const TELA = join(RAIZ, app.isPackaged ? 'tela' : 'mapa-imoveis');
 // uma lista só de cabeçalhos de segurança (CSP etc.) para a web e para o programa
 const CABECALHOS = JSON.parse(readFileSync(join(RAIZ, 'vercel.json'), 'utf8')).headers[0].headers;
-const BARRA = { color: '#0D1B2A', symbolColor: '#F5F2EB', height: 59 };
+const BARRA = { color: '#0D1E2A', symbolColor: '#FFFDF8', height: 59 };
 
 // testes automatizados usam uma pasta descartável em vez dos dados reais
 if (process.env.BAILIOT_PASTA) app.setPath('userData', process.env.BAILIOT_PASTA);
@@ -67,7 +67,7 @@ function criarJanela() {
     show: false,
     title: 'Bailiot MDI',
     icon: join(app.getAppPath(), 'recursos/icon.png'),
-    backgroundColor: '#091522',
+    backgroundColor: '#F5F2EB',
     titleBarStyle: 'hidden',
     titleBarOverlay: BARRA,
     webPreferences: {

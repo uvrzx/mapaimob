@@ -51,9 +51,12 @@ test('cadastra com foto, fecha, abre e continua tudo lá', async () => {
   let tela = await abrir();
   await tela.click('#btnAddProperty');
   await tela.locator('#map').click({ position: { x: 420, y: 150 } });
-  await tela.fill('#f_label', 'Casa da ponte');
-  await tela.fill('#f_salePrice', '850000');
   await tela.fill('#f_street', 'Rua João Pio Duarte Silva');
+  await tela.click('#btnStepNext');
+  await tela.fill('#f_label', 'Casa da ponte');
+  await tela.click('#btnStepNext');
+  await tela.fill('#f_salePrice', '850000');
+  await tela.click('#btnStepNext');
   await tela.setInputFiles('#f_photos', { name: 'f.png', mimeType: 'image/png', buffer: Buffer.from(PNG, 'base64') });
   await expect(tela.locator('#photoThumbs img')).toHaveCount(1);
   await tela.click('#btnSaveForm');
@@ -105,11 +108,11 @@ test('fechar com cadastro pela metade pergunta antes', async () => {
   const tela = await abrir();
   await tela.click('#btnAddProperty');
   await tela.click('#btnAddByAddress');
-  await tela.fill('#f_label', 'Pela metade');
+  await tela.fill('#f_street', 'Pela metade');
   await programa.evaluate(({ dialog }) => { globalThis.perguntas = 0; dialog.showMessageBoxSync = () => { globalThis.perguntas += 1; return globalThis.perguntas === 1 ? 0 : 1; }; });
   await programa.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
   await expect.poll(() => programa.evaluate(() => globalThis.perguntas)).toBe(1);
-  await expect(tela.locator('#f_label')).toHaveValue('Pela metade'); // continuou aberto
+  await expect(tela.locator('#f_street')).toHaveValue('Pela metade'); // continuou aberto
   const fim = programa.waitForEvent('close');
   await programa.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
   await fim;

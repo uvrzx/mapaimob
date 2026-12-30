@@ -4,12 +4,23 @@ Mapa de imóveis, painel de vendas e simulador de financiamento. Roda como **pro
 
 ## Instalar no Windows
 
-Abra o `Bailiot-MDI-Setup-1.0.0.exe` e siga os passos. Para atualizar, instale por cima: seus dados continuam.
+Abra o `Bailiot-MDI-Setup-2.0.0.exe` e siga os passos. Para atualizar, instale por cima: seus dados continuam.
 O instalador não é assinado, então o Windows pode mostrar "O Windows protegeu o computador": clique em
 **Mais informações** e depois em **Executar assim mesmo**.
 
 O cadastro, os filtros, o painel e o financiamento funcionam sem internet. O desenho do mapa, a busca de endereço e os
 pontos de interesse precisam dela.
+
+Se você tem o **Bailiot MDI 1.2** instalado, feche-o antes de abrir este: os dois usam os mesmos dados. Depois de conferir que
+está tudo aqui, remova o 1.2 em **Configurações > Aplicativos**.
+
+## O que tem
+
+- **Mapa** com lista ao lado, filtros rápidos e completos, e visão por imóvel ou por condomínio.
+- **Imóveis** em grade, com página de cada um.
+- **Cadastro em 4 etapas**, com o pino ajustado no próprio formulário.
+- **Painel de vendas** com lançamentos, balanço e recentes.
+- **Financiamento**: simulação e proposta para mostrar ao cliente.
 
 ## Trazer os dados do site
 

@@ -3,30 +3,32 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Calculadora de Proposta - Corretor GV</title>
+<title>Bailiot MDI: proposta de financiamento</title>
 <link rel="stylesheet" href="vendor/fontes.css">
 <style>
-  /* Paleta Bailiot MDI, igual ao contexto escuro do mapa-imoveis/index.html. Fonte única: design.md */
+  /* Mesmos valores do mapa-imoveis/index.html. Fonte única: design.md */
   :root {
-    color-scheme: dark;
-    --bg: #091522;
-    --panel: #0D1B2A;
-    --panel-2: #13263A;
-    --line: #263B51;
-    --control-line: #3B536B;
-    --text: #F5F2EB;
-    --muted: #B5AD9F;
-    --accent: #C24E20; --accent-hover: #A9421A; --on-accent: #FFFFFF; --accent-text: #EC8556; --ember: #D45A2A;
-    --ok-bg: #12352A; --ok-fg: #2B7A4B; --ok-text: #8FD9AE; --ok-line: #2B7A4B;
-    --warn-bg: #3B1A1A; --warn-fg: #B3261E; --warn-text: #F4A8A0; --warn-line: #7A2E2A;
-    --radius: 16px;
+    color-scheme: light;
+    --bg: #F5F2EB; --panel: #FFFDF8; --panel-2: #EDE8DD; --field: #FFFEFA; --line: #D6D1C6; --control-line: #938E84;
+    --text: #0D1E2A; --muted: #53616A; --focus: #B67C22; --gold: #CA9A4A; --gold-bright: #E9B75F; --hover-tint: #ECE7DC;
+    --accent: #0D1E2A; --accent-hover: #254252; --on-accent: #FFFDF8; --accent-text: #81540F;
+    --ok-bg: #DFEFDF; --ok-text: #165733; --ok-line: #2B7A4B;
+    --warn-bg: #F9E6DF; --warn-text: #952B24; --warn-line: #C98A80;
+    --radius: 4px; --radius-lg: 6px;
     --display: 'Montserrat', system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     --sans: 'Inter', system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  /* resumo em tempo real: ilha escura, sempre à vista */
+  .live {
+    color-scheme: dark;
+    --panel: #0D1E2A; --line: #405460; --text: #FFFDF8; --muted: #D9D6CD; --accent-text: #E9B75F;
+    --ok-bg: #173F36; --ok-text: #9BDCB3; --warn-bg: #572D28; --warn-text: #FFC6BB; --warn-line: #A65A50;
+    color: var(--text);
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
   button { cursor: pointer; }
-  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   button, input, select, textarea { font-family: inherit; }
   ::placeholder { color: var(--muted); opacity: .85; }
   body {
@@ -38,39 +40,46 @@
     padding: 14px 24px; background: var(--panel); border-radius: var(--radius); border: 1px solid var(--line);
     position: sticky; top: 0; z-index: 20;
   }
-  header h1 { font-family: var(--display); font-size: 16px; margin: 0; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; line-height: 1.2; }
+  header h1 { font-family: var(--display); font-size: clamp(20px, 2.1vw, 32px); margin: 0; font-weight: 800; letter-spacing: -.045em; line-height: 1.1; }
+  header h1::before { content: ''; display: block; width: 42px; height: 4px; margin-bottom: 8px; background: var(--gold); }
   header .cliente { flex: 1; min-width: 200px; }
   header input {
-    width: 100%; max-width: 320px; background: transparent; border: 1px solid var(--control-line);
-    color: var(--text); padding: 9px 14px; border-radius: 12px; font-size: 14px;
+    width: 100%; max-width: 320px; background: var(--field); border: 1px solid var(--control-line);
+    color: var(--text); padding: 9px 14px; border-radius: var(--radius); font-size: 14px;
   }
   header .vi-top { text-align: right; }
   header .vi-top .lbl { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .14em; }
   header .vi-top .val { font-size: 20px; font-weight: 800; color: var(--accent-text); font-family: var(--display); font-variant-numeric: normal; }
   header button, .present button {
     background: var(--accent); color: var(--on-accent); border: 0; padding: 9px 16px;
-    border-radius: 10px; font-weight: 600; cursor: pointer; font-size: 13.5px;
+    border-radius: var(--radius); font-weight: 600; cursor: pointer; font-size: 13.5px;
   }
   header button:hover, .present button:hover { background: var(--accent-hover); }
-  header button.ghost, .present button.ghost { background: transparent; color: var(--text); border: 1px solid var(--control-line); border-radius: 10px; font-weight: 600; }
-  header button.ghost:hover, .present button.ghost:hover { background: rgba(245,242,235,.06); }
+  header button.ghost, .present button.ghost { background: transparent; color: var(--text); border: 1px solid var(--control-line); border-radius: var(--radius); font-weight: 600; }
+  header button.ghost:hover, .present button.ghost:hover { background: var(--hover-tint); }
 
   /* ---- Layout principal: inputs à esquerda, resultado vivo à direita ---- */
-  .layout { display: grid; grid-template-columns: minmax(0,1fr) 380px; gap: 24px; padding: 24px 0 8px; align-items: start; }
+  .layout { display: grid; grid-template-columns: minmax(0,1fr) 380px; gap: 16px; padding: 16px 0 8px; align-items: start; }
   @media (max-width: 1000px) { .layout { grid-template-columns: 1fr; } }
   /* celular: header com 3-4 linhas não pode ficar colado ocupando a tela */
   @media (max-width: 600px) { header { position: static; } .live { position: static; } }
 
-  .blocks { display: flex; flex-direction: column; gap: 24px; }
+  .blocks { display: flex; flex-direction: column; gap: 12px; }
 
   .block { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
-  .block > h2 {
-    margin: 0; padding: 14px 18px; font-family: var(--display); font-size: 12px; font-weight: 700; letter-spacing: .16em;
-    text-transform: uppercase; color: var(--text); background: var(--panel-2); border-bottom: 1px solid var(--line);
-    display: flex; align-items: center; gap: 8px;
+  .block > :is(h2, summary) {
+    margin: 0; padding: 12px 18px; font-family: var(--display); font-size: 17px; font-weight: 800; letter-spacing: -.035em; line-height: 1.3; color: var(--text); background: var(--panel-2); border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 10px;
   }
-  .block > h2 .step { background: var(--accent); color:var(--on-accent); width:20px;height:20px;border-radius:50%;
-    display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;letter-spacing:0; }
+  /* etapas 4 a 6 abrem quando precisar; o resumo ao lado mostra o resultado mesmo com elas fechadas */
+  .block > summary { list-style: none; cursor: pointer; background: var(--panel); border-bottom-color: transparent; }
+  .block > summary::-webkit-details-marker { display: none; }
+  .block > summary::after { content: ''; margin-left: auto; width: 8px; height: 8px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-2px) rotate(45deg); }
+  .block > summary:hover { background: var(--hover-tint); }
+  .block > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .block[open] > summary { background: var(--panel-2); border-bottom-color: var(--line); }
+  .block[open] > summary::after { transform: translateY(2px) rotate(-135deg); }
+  .block .step { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; background: var(--gold-bright); color: #0D1E2A; font-size: 13px; font-weight: 700; letter-spacing: 0; }
   .block-body { padding: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
   .block-body.one { grid-template-columns: 1fr; }
   @media (max-width: 480px) { .block-body { grid-template-columns: minmax(0, 1fr); } } /* 320px: valor cortava ("850.000,0") */
@@ -79,8 +88,8 @@
   .field label { font-size: 12.5px; font-weight: 500; color: var(--muted); }
   .field .hint { font-size: 11.5px; color: var(--muted); }
   .field input {
-    background: transparent; border: 1px solid var(--control-line); color: var(--text);
-    padding: 9px 12px; border-radius: 10px; font-size: 14px; font-family: var(--sans); font-variant-numeric: normal; width: 100%;
+    background: var(--field); border: 1px solid var(--control-line); color: var(--text);
+    padding: 9px 12px; border-radius: var(--radius); font-size: 14px; font-family: var(--sans); font-variant-numeric: normal; width: 100%;
   }
 
   .field .prefix-wrap { position: relative; }
@@ -99,15 +108,15 @@
 
   /* ---- Painel de resultado vivo (sticky) ---- */
   .live { position: sticky; top: 84px; background: var(--panel); border: 1px solid var(--line);
-    border-radius: var(--radius); padding: 18px; display: flex; flex-direction: column; gap: 14px; }
-  .live h3 { margin: 0 0 4px; font-family: var(--display); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .16em; color: var(--text); }
+    border-top: 5px solid var(--gold); border-radius: var(--radius-lg); padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+  .live h3 { margin: 0 0 4px; font-family: var(--display); font-size: 20px; font-weight: 800; letter-spacing: -.04em; color: var(--text); }
   .live .row { display: flex; justify-content: space-between; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--line); }
   .live .row:last-child { border-bottom: 0; }
   .live .row .k { font-size: 13px; color: var(--muted); }
   .live .row .v { font-size: 15px; font-weight: 600; font-family: var(--sans); font-variant-numeric: normal; }
   .live .row.big .v { font-family: var(--display); font-size: 19px; font-weight: 800; color: var(--accent-text); }
 
-  .badge { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 12px;
+  .badge { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: var(--radius);
     font-weight: 600; font-size: 13px; border: 1px solid; width: 100%; justify-content: center; }
   .badge.ok   { background: var(--ok-bg);   color: var(--ok-text);   border-color: var(--ok-line); }
   .badge.warn { background: var(--warn-bg); color: var(--warn-text); border-color: var(--warn-line); }
@@ -129,7 +138,7 @@
   .present-head .vi-lbl { font-size: 12px; color: var(--muted); }
   .present-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 20px; max-width: 1100px; margin: 0 auto; }
   .pcard { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 24px; }
-  .pcard h4 { margin: 0 0 16px; font-family: var(--display); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .16em; color: var(--text); }
+  .pcard h4 { margin: 0 0 14px; font-family: var(--display); font-size: 19px; font-weight: 800; letter-spacing: -.04em; color: var(--text); }
   .pcard .line { display: flex; justify-content: space-between; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--line); }
   .pcard .line:last-child { border-bottom: 0; }
   .pcard .line .k { color: var(--muted); font-size: 13px; }
@@ -137,7 +146,7 @@
   .pcard .headline { font-size: clamp(22px, 7vw, 44px); overflow-wrap: anywhere; font-weight: 800; font-family: var(--display); font-variant-numeric: normal; text-align: center; margin: 8px 0; letter-spacing: -.02em; }
   .pcard .headline small { display:block; font-size: 12px; color: var(--muted); font-weight: 600; font-family: var(--sans); letter-spacing: 1px; text-transform: uppercase; }
   .present-foot { max-width: 1100px; margin: 28px auto 0; display: flex; justify-content: space-between; align-items: center;
-    padding: 20px 24px; background: var(--panel-2); border: 0; border-radius: 16px; }
+    padding: 20px 24px; background: var(--panel-2); border: 0; border-radius: var(--radius); }
   .present-foot .k { font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .14em; }
   .present-foot .v { font-size: clamp(22px, 7vw, 40px); overflow-wrap: anywhere; font-weight: 800; font-family: var(--display); font-variant-numeric: normal; color: var(--accent-text); letter-spacing: -.02em; }
   @media (max-width: 480px) {
@@ -159,11 +168,11 @@
 
   /* confirmação (substitui confirm) */
   .confirm-dialog { border: 1px solid var(--line); padding: 24px; border-radius: var(--radius); background: var(--panel); color: var(--text); width: min(420px, calc(100vw - 32px)); }
-  .confirm-dialog::backdrop { background: rgba(5,11,19,.65); }
-  .confirm-dialog h2 { font-family: var(--display); font-size: 18px; font-weight: 700; letter-spacing: -.01em; margin: 0 0 10px; }
+  .confirm-dialog::backdrop { background: rgba(13,30,42,.55); }
+  .confirm-dialog h2 { font-family: var(--display); font-size: 22px; font-weight: 800; letter-spacing: -.04em; margin: 0 0 10px; }
   .confirm-dialog p { color: var(--muted); font-size: 14px; line-height: 1.6; margin: 0; }
   .confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
-  .confirm-actions button { background: var(--accent); color: var(--on-accent); border: 0; padding: 10px 18px; border-radius: 10px; font-weight: 600; font-size: 13.5px; }
+  .confirm-actions button { background: var(--accent); color: var(--on-accent); border: 0; padding: 10px 18px; border-radius: var(--radius); font-weight: 600; font-size: 13.5px; }
   .confirm-actions button.ghost { background: transparent; color: var(--text); border: 1px solid var(--control-line); font-weight: 600; }
   .vi-flash { animation: vi-flash 1.2s ease; }
   @keyframes vi-flash { 0%, 40% { box-shadow: 0 0 0 2px var(--accent-text); } 100% { box-shadow: 0 0 0 2px transparent; } }
@@ -173,7 +182,7 @@
 <body>
 
 <header>
-  <h1>Proposta de Financiamento</h1>
+  <h1>Proposta de financiamento</h1>
   <div class="cliente">
     <input id="cliente-nome" placeholder="Nome do cliente (opcional)" aria-label="Nome do cliente" autocomplete="off" maxlength="120">
   </div>
@@ -248,8 +257,8 @@
     </section>
 
     <!-- 4. ATO + RISCO -->
-    <section class="block">
-      <h2><span class="step">4</span> Ato &amp; Risco</h2>
+    <details class="block">
+      <summary><span class="step">4</span> Ato &amp; Risco</summary>
       <div class="block-body">
         <div class="field">
           <label for="fin_ato">Ato (na hora)</label>
@@ -264,11 +273,11 @@
           <div class="p"><span class="k">Risco total</span><span class="v" data-out="risco_total">-</span></div>
         </div>
       </div>
-    </section>
+    </details>
 
     <!-- 5. PARCELAMENTO OBRA -->
-    <section class="block">
-      <h2><span class="step">5</span> Parcelamento dentro da obra</h2>
+    <details class="block">
+      <summary><span class="step">5</span> Parcelamento dentro da obra</summary>
       <div class="block-body">
         <div class="field">
           <label for="fin_parcelas_obra">Qtde de parcelas dentro da obra</label>
@@ -293,11 +302,11 @@
           <div class="p"><span class="k">Parcela mensal da obra</span><span class="v" data-out="parcela_mensal_obra">-</span></div>
         </div>
       </div>
-    </section>
+    </details>
 
     <!-- 6. PÓS-CHAVE -->
-    <section class="block">
-      <h2><span class="step">6</span> Pós-chave</h2>
+    <details class="block">
+      <summary><span class="step">6</span> Pós-chave</summary>
       <div class="block-body">
         <div class="field">
           <label for="fin_pos_chave_pct">% pós-chave permitido</label>
@@ -312,7 +321,7 @@
           <div class="p"><span class="k">Parcela mensal pós-chave</span><span class="v" data-out="parcela_pos_chave">-</span></div>
         </div>
       </div>
-    </section>
+    </details>
 
   </div>
 
